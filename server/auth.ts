@@ -150,7 +150,7 @@ export function installAuthorization(
   app.get('/api/admin/users', () =>
     store.db
       .prepare(
-        'SELECT id,username,displayName,email,role,disabled,mustChangePassword FROM users ORDER BY username',
+        'SELECT id,username,displayName,email,role,disabled,mustChangePassword,modelProfileId FROM users ORDER BY username',
       )
       .all(),
   );
@@ -174,6 +174,7 @@ export function installAuthorization(
   app.patch<{ Params: { id: string } }>('/api/admin/users/:id', (request) => {
     const data = z
       .object({
+        modelProfileId: z.uuid().nullable().optional(),
         disabled: z.boolean().optional(),
         password: passwordSchema.optional(),
         displayName: profileFields.displayName.optional(),
@@ -190,6 +191,12 @@ export function installAuthorization(
         400,
         'Use your account settings to change your password. You cannot disable your own account.',
       );
+    if (data.modelProfileId !== undefined) {
+      if (data.modelProfileId) store.profileSettings(data.modelProfileId);
+      store.db
+        .prepare('UPDATE users SET modelProfileId=? WHERE id=?')
+        .run(data.modelProfileId, request.params.id);
+    }
     if (data.disabled !== undefined)
       store.db
         .prepare('UPDATE users SET disabled=? WHERE id=?')

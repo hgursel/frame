@@ -241,7 +241,8 @@ export class Scheduled {
         throw fail('Only paused tasks can resume.');
       this.validateOwner(task);
       this.validateDelivery(task);
-      if (!this.store.settings().modelId) throw fail('Configure a model before activating tasks.');
+      if (!this.store.userSettings(task.ownerId).modelId)
+        throw fail('Configure a model before activating tasks.');
       const next = nextOccurrence(task.timing, task.timezone, Date.now());
       if (!next) throw fail('Choose a future date and time.');
       this.store.db
@@ -451,14 +452,23 @@ export class Scheduled {
     return this.tickWork;
   }
   private async doTick(now: number) {
+    const activeByEndpoint = new Map<string, number>();
+    for (const taskId of this.jobs.keys()) {
+      const url = this.store.userSettings(this.get(taskId).ownerId).baseUrl;
+      activeByEndpoint.set(url, (activeByEndpoint.get(url) || 0) + 1);
+    }
     for (const row of this.store.db
       .prepare(
         "SELECT * FROM scheduled_tasks WHERE state='active' AND nextRunAt<=? ORDER BY nextRunAt",
       )
       .all(now) as any[]) {
-      if (this.jobs.size >= (this.store.settings().maxConcurrentRequests || 2)) break;
       const task = this.row(row);
-      if (!this.jobs.has(task.id)) this.launch(task, now, true);
+      const settings = this.store.userSettings(task.ownerId);
+      const count = activeByEndpoint.get(settings.baseUrl) || 0;
+      if (!this.jobs.has(task.id) && count < this.store.endpointLimit(settings)) {
+        this.launch(task, now, true);
+        activeByEndpoint.set(settings.baseUrl, count + 1);
+      }
     }
     for (const row of this.store.db
       .prepare(

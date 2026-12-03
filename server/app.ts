@@ -1,3 +1,5 @@
+import { McpService } from './mcp/service.js';
+import { mcpApi } from './mcp/api.js';
 import { Browsers } from './browser/service.js';
 import { browserApi, browserDeviceRoute } from './browser/api.js';
 import { Scheduled, scheduledApi } from './scheduled.js';
@@ -105,15 +107,18 @@ export async function createApp(options: {
   const store = new Store(path.resolve(options.dataDir));
   recoverDeletions(store);
   let runner: Runner;
-  const generator = options.generator ?? new LocalGenerator(() => store.settings());
+
   const backgroundGenerator: Generator = {
     async complete(request, signal) {
       const id = `background:${randomUUID()}`;
-      await runner.capacity.acquire(id, signal);
+      const settings = store.projectSettings(request.projectId);
+      const capacity = runner.capacityFor(settings);
+      const generator = options.generator ?? new LocalGenerator(() => settings);
+      await capacity.acquire(id, signal);
       try {
         return await generator.complete(request, signal);
       } finally {
-        runner.capacity.release(id);
+        capacity.release(id);
       }
     },
   };
@@ -134,6 +139,7 @@ export async function createApp(options: {
   store.db.prepare("DELETE FROM meta WHERE key='private-tools:settings'").run();
   store.db.prepare("DELETE FROM project_plugins WHERE plugin='private-tools'").run();
   runner = new Runner(store, mssql, charts, reports, skills, knowledge);
+  runner.mcp = new McpService(store, () => skills.settings().folders);
   const browser = new Browsers(store);
   runner.browser = browser;
   browser.on('change', (id: string) => runner.emit(id));
@@ -175,7 +181,7 @@ export async function createApp(options: {
         task.projectId,
         task.instructions,
         catalog,
-        store.settings().contextWindow,
+        store.projectSettings(task.projectId).contextWindow,
       );
       scheduled.authorizeRun(id);
       runner.start(
@@ -320,8 +326,34 @@ export async function createApp(options: {
     reply.clearCookie('frame_session', { path: '/' });
     return { ok: true };
   });
+  const selectedProfile = (query: unknown) =>
+    z.object({ profile: z.union([z.uuid(), z.literal('default')]).default('default') }).parse(query)
+      .profile;
+  app.put('/api/admin/instructions', (request) => {
+    const { instructions } = z.object({ instructions: z.string().max(16000) }).parse(request.body);
+    store.saveSettings({ ...store.settings(), instructions });
+    return { ok: true };
+  });
+  app.get('/api/admin/model-profiles', () =>
+    store.db.prepare('SELECT id,name FROM model_profiles ORDER BY name').all(),
+  );
+  app.get<{ Params: { id: string } }>('/api/admin/model-profiles/:id', (request) => {
+    const { apiKey, ...settings } = store.profileSettings(request.params.id);
+    return { ...settings, hasApiKey: !!apiKey };
+  });
+  app.post('/api/admin/model-profiles', (request) => {
+    const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(request.body);
+    const value = modelSchema.parse(request.body);
+    if (store.db.prepare('SELECT id FROM model_profiles WHERE name=?').get(name))
+      throw Object.assign(new Error('This profile name is in use.'), { statusCode: 409 });
+    const id = randomUUID();
+    store.db
+      .prepare('INSERT INTO model_profiles VALUES (?,?,?)')
+      .run(id, name, JSON.stringify({ ...value, apiKey: value.apiKey || '' }));
+    return { id };
+  });
   app.get('/api/settings', async (request) => {
-    const { apiKey, ...settings } = store.settings();
+    const { apiKey, ...settings } = store.userSettings(request.user.id);
     return request.user.role === 'admin'
       ? { ...settings, hasApiKey: !!apiKey }
       : { ...settings, baseUrl: '', instructions: '', hasApiKey: false };
@@ -332,17 +364,21 @@ export async function createApp(options: {
         statusCode: 409,
       });
     const value = modelSchema.parse(request.body);
-    store.saveSettings({
-      ...value,
-      apiKey: value.apiKey === undefined ? store.settings().apiKey : value.apiKey,
-    });
+    const profile = selectedProfile(request.query);
+    const prior = store.profileSettings(profile);
+    const settings = { ...value, apiKey: value.apiKey ?? prior.apiKey };
+    if (profile === 'default') store.saveSettings(settings);
+    else
+      store.db
+        .prepare('UPDATE model_profiles SET settings=? WHERE id=?')
+        .run(JSON.stringify(settings), profile);
     return { ok: true };
   });
   app.post(
     '/api/settings/test',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (_request, reply) => {
-      const settings = store.settings();
+      const settings = store.profileSettings(selectedProfile(_request.query));
       try {
         const response = await fetch(`${localEndpoint(settings.baseUrl)}/models`, {
           headers: settings.apiKey ? { Authorization: `Bearer ${settings.apiKey}` } : {},
@@ -484,7 +520,7 @@ export async function createApp(options: {
           project.id,
           query,
           catalog,
-          store.settings().contextWindow,
+          store.projectSettings(project.id).contextWindow,
         );
         const started = runner.start(
           id,
@@ -625,6 +661,7 @@ export async function createApp(options: {
       }
     },
   );
+  mcpApi(app, runner.mcp);
   maintenanceApi(app, maintenance);
   chatFilesApi(app, knowledge, wiki, runner);
   knowledgeApi(app, knowledge, wiki, runner);
@@ -638,7 +675,7 @@ export async function createApp(options: {
       projectId,
       query,
       catalog,
-      store.settings().contextWindow,
+      store.projectSettings(projectId).contextWindow,
     );
   });
   mssqlApi(app, mssql, runner);

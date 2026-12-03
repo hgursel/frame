@@ -138,7 +138,18 @@ npm start
 4. Every new account starts with a private **Arena** project. Add documents under **Knowledge**, create additional projects, and start a conversation.
 5. Configure Reports, Charts, or MSSQL in **Admin → Plugins**, then enable them in **Project settings → Plugins**. Admin-only skills have their own **Skills** category. For MSSQL, initialize database knowledge.
 
-The endpoint is reached from the Frame server. Administrators can configure HTTP(S) addresses, DNS names, and custom API base paths. There is no provider fallback. Configure simultaneous model requests and image/tool support in **Admin → Model**. For PDF/DOCX generation, install the optional document runtime from **Admin → Skills → Document tools**; Ubuntu also needs Python 3 and `python3-venv`.
+The endpoint is reached from the Frame server. Administrators can configure HTTP(S) addresses, DNS names, and custom API base paths. There is no provider fallback. Configure simultaneous model requests and image/tool support in **Admin → Model**. The current connection becomes the workspace default. Add named server profiles under **Admin → Model**, then assign them to individual accounts in **Admin → Users**. Each owner’s profile applies to chat, Excel, schedules, and project knowledge generation. Requests to the same base URL share capacity.
+
+Install or update the managed Python environment under **Admin → Skills → Document tools**. Alongside PDF and DOCX support, it includes pandas, NumPy, openpyxl, and XlsxWriter. Ubuntu needs Python 3 and `python3-venv`.
+
+### Connect Microsoft Learn or another MCP server
+
+1. Open **Admin → MCP**, select **Microsoft Learn**, and click **Test saved connection** to discover its tools. The preset uses `https://learn.microsoft.com/api/mcp` and needs no API key. Queries sent through this integration go to Microsoft.
+2. Review each tool’s definition. Choose **Lookup** for documentation search, article retrieval, and code sample search. Choose **Action** for a tool that changes data. Mark the server **Available to project owners** and save.
+3. In **Project settings → Plugins → MCP servers**, enable Microsoft Learn. Ask a project chat to look up a Microsoft product setting and cite the relevant Learn article. Scheduled tasks can use the project’s approved lookup tools. Interactive actions require confirmation of the displayed arguments.
+4. For another server, select **Add server**. Choose **Streamable HTTP** for an endpoint accessible from Frame, or **Local process (stdio)** for an installed executable. Supply local arguments one per line. For a package outside the system runtime paths, enter its dedicated read-only installation directory. Frame starts the executable directly in a fresh bubblewrap workspace for each run. Its temporary files are removed when the run ends.
+
+Test a saved connection again after updating a server to review new tools. Frame also verifies the advertised definition before each call. New or changed tools start off. Changing the server endpoint, executable, installation directory, or arguments clears project selections and tool approvals.
 
 For access from another computer, follow the [LAN, HTTPS reverse-proxy, or SSH-tunnel guide](docs/DEPLOYMENT.md). Deployment-level network and storage settings are configured outside the browser.
 

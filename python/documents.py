@@ -14,9 +14,18 @@ MAX_TEXT = 120_000
 
 
 def status():
-    from importlib.metadata import version
-    expected = {"pypdf": "6.18.1", "reportlab": "5.0.1", "python-docx": "1.2.0"}
-    return {"ready": all(version(name) == value for name, value in expected.items())}
+    from importlib.metadata import PackageNotFoundError, version
+    missing = []
+    for line in Path(__file__).with_name("requirements.txt").read_text().splitlines():
+        name, expected = line.split("==")
+        try:
+            if version(name) == expected:
+                continue
+        except PackageNotFoundError:
+            pass
+        missing.append(name)
+    documents_ready = not set(missing).intersection({"pypdf", "reportlab", "python-docx", "pillow", "lxml", "charset-normalizer", "typing_extensions"})
+    return {"ready": not missing, "documentsReady": documents_ready, "missing": missing}
 
 
 def extract(data):

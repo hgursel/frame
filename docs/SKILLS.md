@@ -22,9 +22,9 @@ Saving settings records folder paths only. It does not run scripts, install depe
 
 Only administrators can register, list, enable, or use skills in their own projects. Regular users cannot access the global/project skill APIs or use `/skill:` commands. Previously saved selections for regular users are not passed to workers. Configured skill folders are hidden in every sandbox; only enabled administrator skills are mounted back read-only. Do not put credentials, `.env` files, or private organization content inside a generally available skill folder. Frame’s model/SQL credentials stay outside the sandbox and are not passed to scripts.
 
-Scripts can write only the current conversation’s output/work directory and temporary files. Project knowledge, conversation uploads, selected skill files, and required runtime files are read-only. Network access is unrestricted. There is no per-command approval; a failed/stopped remote operation may still have completed and must be checked before retrying. Use `$FRAME_PYTHON` when the managed Python runtime is enabled, or a system interpreter. Home directories and arbitrary host installations are not available.
+Scripts can write only the current conversation’s output/work directory and temporary files. Project knowledge, conversation uploads, selected skill files, and required runtime files are read-only. Network access is unrestricted. There is no per-command approval; a failed/stopped remote operation may still have completed and must be checked before retrying. When the managed Python runtime is enabled, `python`, `python3`, and `$FRAME_PYTHON` use it inside file/Python tools. Home directories and arbitrary host installations are not available.
 
-Linux bubblewrap and permitted user namespaces are required. Missing isolation causes an explicit tool failure, never host execution. Frame does not install skills, execute their setup steps, or contact MCP servers. See [multiuser deployment](MULTIUSER.md).
+Linux bubblewrap and permitted user namespaces are required. Missing isolation causes an explicit tool failure, never host execution. MCP connections are configured separately under Admin → MCP. See [multiuser deployment](MULTIUSER.md).
 
 ## Private Tools removal
 

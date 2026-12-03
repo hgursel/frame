@@ -73,6 +73,17 @@ export class Store {
       password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','user')),
       disabled INTEGER NOT NULL DEFAULT 0, mustChangePassword INTEGER NOT NULL DEFAULT 0
     )`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS model_profiles (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, settings TEXT NOT NULL
+    )`);
+    if (
+      !this.db
+        .prepare("SELECT name FROM pragma_table_info('users') WHERE name='modelProfileId'")
+        .get()
+    )
+      this.db.exec(
+        'ALTER TABLE users ADD COLUMN modelProfileId TEXT REFERENCES model_profiles(id)',
+      );
     for (const column of ['displayName', 'email']) {
       if (
         !(this.db.prepare('PRAGMA table_info(users)').all() as any[]).some((c) => c.name === column)
@@ -127,6 +138,46 @@ export class Store {
     return existsSync(file)
       ? { ...defaults, ...JSON.parse(readFileSync(file, 'utf8')) }
       : { ...defaults };
+  }
+  profileSettings(id: string): StoredSettings {
+    if (id === 'default') return this.settings();
+    const row = this.db.prepare('SELECT settings FROM model_profiles WHERE id=?').get(id);
+    if (!row) throw Object.assign(new Error('Model profile not found.'), { statusCode: 404 });
+    return { ...JSON.parse(String(row.settings)), instructions: this.settings().instructions };
+  }
+  profileName(userId?: string | null): string {
+    const row =
+      userId &&
+      this.db
+        .prepare(
+          'SELECT p.name FROM model_profiles p JOIN users u ON u.modelProfileId=p.id WHERE u.id=?',
+        )
+        .get(userId);
+    return row ? String(row.name) : 'Workspace default';
+  }
+  endpointLimit(settings: StoredSettings) {
+    const configurations: StoredSettings[] = [
+      this.settings(),
+      ...this.db
+        .prepare('SELECT settings FROM model_profiles')
+        .all()
+        .map((row) => JSON.parse(String(row.settings))),
+    ];
+    return Math.min(
+      settings.maxConcurrentRequests || 2,
+      ...configurations
+        .filter((s) => s.modelId && s.baseUrl === settings.baseUrl)
+        .map((s) => s.maxConcurrentRequests || 2),
+    );
+  }
+  userSettings(userId?: string | null): StoredSettings {
+    const id =
+      userId &&
+      this.db.prepare('SELECT modelProfileId FROM users WHERE id=?').get(userId)?.modelProfileId;
+    return this.profileSettings(String(id || 'default'));
+  }
+  projectSettings(projectId?: string): StoredSettings {
+    return this.userSettings(projectId ? this.project(projectId)?.ownerId : undefined);
   }
   saveSettings(value: StoredSettings) {
     const file = path.join(this.root, 'settings.json');

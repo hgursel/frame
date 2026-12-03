@@ -1,3 +1,4 @@
+import { McpService, McpRun } from './mcp/service.js';
 import type { Browsers } from './browser/service.js';
 import type { Scheduled } from './scheduled.js';
 import type { Email } from './email.js';
@@ -48,8 +49,25 @@ type ActiveRun = {
   pluginAbort: AbortController;
 };
 export class Runner extends EventEmitter {
-  readonly capacity = new ModelCapacity(() => this.store.settings().maxConcurrentRequests || 2);
+  private queues = new Map<string, { capacity: ModelCapacity; limit: number }>();
+  capacityFor(settings: ReturnType<Store['settings']>) {
+    let queue = this.queues.get(settings.baseUrl);
+    if (!queue) {
+      const entry: { limit: number; capacity: ModelCapacity } = {
+        limit: settings.maxConcurrentRequests || 2,
+        capacity: new ModelCapacity(() => entry.limit),
+      };
+      this.queues.set(settings.baseUrl, entry);
+      queue = entry;
+    }
+    queue.limit = this.store.endpointLimit(settings);
+    return queue.capacity;
+  }
+  get capacity() {
+    return this.capacityFor(this.store.settings());
+  }
   browser?: Browsers;
+  mcp?: McpService;
   excel?: ExcelSessions;
   email?: Email;
   scheduled?: Scheduled;
@@ -107,8 +125,8 @@ export class Runner extends EventEmitter {
         messagesVersion: this.revision + 1,
         revision: ++this.revision,
       };
-    const settings = this.store.settings();
     const project = this.store.project(this.store.conversation(id)!.projectId)!;
+    const settings = this.store.userSettings(project.ownerId);
     const saved = this.store.meta(`metrics:${id}`);
     const cached = saved ? JSON.parse(saved) : undefined;
     const last = this.store.db
@@ -216,7 +234,9 @@ export class Runner extends EventEmitter {
       throw Object.assign(new Error('This conversation already has an active response.'), {
         statusCode: 409,
       });
-    const settings = this.store.settings();
+    const settings = this.store.userSettings(project.ownerId);
+    const capacity = this.capacityFor(settings);
+    const profileName = this.store.profileName(project.ownerId);
     if (!settings.modelId)
       throw Object.assign(new Error('Configure your local model in Settings first.'), {
         statusCode: 400,
@@ -312,6 +332,10 @@ export class Runner extends EventEmitter {
       [];
     if (!conversation.incognito)
       this.store.setMeta(`memory:${id}`, JSON.stringify(active.snapshot.memory));
+    const mcp =
+      this.mcp && !conversation.incognito && !excel && settings.supportsTools !== false
+        ? new McpRun(this.mcp, project.id, !!scheduledTask, active.pluginAbort.signal)
+        : undefined;
     this.active.set(id, active);
     let completed = false;
     let error: string | undefined;
@@ -332,6 +356,10 @@ export class Runner extends EventEmitter {
           .then<unknown>(() => {
             if (active.stopRequested) throw new Error('Task stopped.');
             if (scheduledTask) this.scheduled!.authorizeRun(id);
+            if (event.action === 'mcp_call') {
+              if (!mcp) throw new Error('MCP is unavailable in this conversation.');
+              return mcp.invoke(event.args, this.questions, id, runId, deadline);
+            }
             if (event.action.startsWith('browser_')) {
               if (!browserContext || !this.browser)
                 throw new Error('Attach a browser to this conversation.');
@@ -384,9 +412,9 @@ export class Runner extends EventEmitter {
               active.queued = true;
               active.snapshot.status = 'Queued for model';
               this.emit(id);
-              return this.capacity.acquire(runId, active.pluginAbort.signal).then(() => {
+              return capacity.acquire(runId, active.pluginAbort.signal).then(() => {
                 if (active.stopRequested) {
-                  this.capacity.release(runId);
+                  capacity.release(runId);
                   throw new Error('Task stopped');
                 }
                 active.queued = false;
@@ -396,7 +424,7 @@ export class Runner extends EventEmitter {
               });
             }
             if (event.action === 'model_release') {
-              this.capacity.release(runId);
+              capacity.release(runId);
               return { ok: true };
             }
 
@@ -543,7 +571,7 @@ export class Runner extends EventEmitter {
         this.emit(id);
       } else {
         completed = event.type === 'done';
-        error ||= event.error;
+        error ||= event.error && `Model profile “${profileName}”. ${event.error}`;
       }
     });
     let finished = false;
@@ -554,7 +582,7 @@ export class Runner extends EventEmitter {
       this.questions.finish(runId);
       this.browser?.cancel(id);
       active.pluginAbort.abort();
-      this.capacity.release(runId);
+      capacity.release(runId);
       this.mssql?.cancelRun(runId);
       this.killGroup(child);
       const status = error
@@ -634,6 +662,7 @@ export class Runner extends EventEmitter {
         documents,
         images,
         browser: !!browserContext,
+        mcp: mcp?.tools,
         excel: excelContext,
         scheduling:
           !conversation.incognito && !excel && !scheduledTask && this.scheduled

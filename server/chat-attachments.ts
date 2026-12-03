@@ -12,7 +12,10 @@ export async function chatAttachments(
   if (new Set(documentIds).size !== documentIds.length)
     throw Object.assign(new Error('Attach distinct files.'), { statusCode: 400 });
   const documents = [];
-  let documentBudget = Math.min(24000, Math.floor(knowledge.store.settings().contextWindow / 2));
+  let documentBudget = Math.min(
+    24000,
+    Math.floor(knowledge.store.projectSettings(projectId).contextWindow / 2),
+  );
   for (const documentId of documentIds) {
     const source = localIds.has(documentId) ? chatFiles : knowledge;
     const doc = await source.read(projectId, documentId);

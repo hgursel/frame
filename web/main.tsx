@@ -1,3 +1,4 @@
+import { McpSettings, ProjectMcp } from './Mcp.js';
 import { BrowserControls, BrowserSettings } from './Browser.js';
 import { UserSettings, useAppearance } from './UserSettings.js';
 import { ScheduledPanel, ScheduleCards, ScheduledSettings } from './Scheduled.js';
@@ -368,7 +369,10 @@ function Workspace() {
     }
   };
   useEffect(() => {
-    void refresh().catch((e) => setError(e.message));
+    const reload = () => void refresh().catch((e) => setError(e.message));
+    reload();
+    window.addEventListener('frame-profile-updated', reload);
+    return () => window.removeEventListener('frame-profile-updated', reload);
   }, []);
   useEffect(() => {
     showSnapshot({ messages: [], running: false, status: 'Ready' });
@@ -892,7 +896,7 @@ function Workspace() {
         {page === 'settings' ? (
           <UserSettings theme={theme} onThemeChange={setTheme} />
         ) : page === 'admin' && user?.role === 'admin' && settings ? (
-          <Settings initial={settings} onSaved={refresh} />
+          <Settings onSaved={refresh} />
         ) : page === 'scheduled' ? (
           <ScheduledPanel projects={projects} />
         ) : page === 'knowledge' && project ? (
@@ -1283,12 +1287,51 @@ function Workspace() {
   );
 }
 
-function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () => Promise<void> }) {
-  const [form, setForm] = useState(initial);
+function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [form, setForm] = useState<PublicSettings>();
+  const [profile, setProfile] = useState('default');
+  const [profileName, setProfileName] = useState('');
+  const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
+  const refreshProfiles = () =>
+    api<{ id: string; name: string }[]>('/admin/model-profiles').then(setProfiles);
+  const selectProfile = async (id: string) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await api<PublicSettings>(
+        `/admin/model-profiles/${id === 'new' ? 'default' : id}`,
+      );
+      setForm(id === 'new' ? { ...saved, baseUrl: '', modelId: '', hasApiKey: false } : saved);
+      setProfile(id);
+      setKey('');
+      setClear(false);
+      setProfileName('');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    void refreshProfiles().catch((e) => setError(e.message));
+    let active = true;
+    api<PublicSettings>('/admin/model-profiles/default')
+      .then((saved) => {
+        if (active) setForm(saved);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const tabs = [
     'users',
     'model',
     'instructions',
+    'mcp',
     'plugins',
     'skills',
     'knowledge',
@@ -1309,6 +1352,22 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  if (!form)
+    return (
+      <section className="settings-panel">
+        <h1>Admin Settings</h1>
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button disabled={busy} onClick={() => void selectProfile('default')}>
+              Retry
+            </button>
+          </>
+        ) : (
+          <p role="status">Loading model settings…</p>
+        )}
+      </section>
+    );
   return (
     <section className="settings-panel settings-page" data-topic={tab}>
       <h1>Admin Settings</h1>
@@ -1348,13 +1407,15 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
                 }
               }}
             >
-              {name === 'library'
-                ? 'Knowledge Library'
-                : name === 'browser'
-                  ? 'Frame for Browser'
-                  : name === 'excel'
-                    ? 'Frame for Excel'
-                    : name[0]!.toUpperCase() + name.slice(1)}
+              {name === 'mcp'
+                ? 'MCP'
+                : name === 'library'
+                  ? 'Knowledge Library'
+                  : name === 'browser'
+                    ? 'Frame for Browser'
+                    : name === 'excel'
+                      ? 'Frame for Excel'
+                      : name[0]!.toUpperCase() + name.slice(1)}
             </button>
           ))}
         </div>
@@ -1366,6 +1427,9 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
             hidden={tab !== 'scheduled'}
           >
             {visited.has('scheduled') && <ScheduledSettings />}
+          </div>
+          <div role="tabpanel" id="settings-mcp" aria-labelledby="tab-mcp" hidden={tab !== 'mcp'}>
+            {visited.has('mcp') && <McpSettings />}
           </div>
           <div
             id="settings-users"
@@ -1384,10 +1448,24 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
               setNotice('');
               try {
                 const { hasApiKey: _, ...values } = form;
-                await api('/settings', 'PUT', {
+                const payload = {
                   ...values,
                   ...(key || clear ? { apiKey: clear ? '' : key } : {}),
-                });
+                };
+                if (tab === 'instructions') {
+                  await api('/admin/instructions', 'PUT', { instructions: form.instructions });
+                } else if (profile === 'new') {
+                  const created = await api<{ id: string }>('/admin/model-profiles', 'POST', {
+                    ...payload,
+                    name: profileName,
+                  });
+                  await refreshProfiles();
+                  window.dispatchEvent(new Event('frame-model-profiles'));
+                  await selectProfile(created.id);
+                } else {
+                  await api('/settings?profile=' + profile, 'PUT', payload);
+                  setForm({ ...form, hasApiKey: clear ? false : !!key || form.hasApiKey });
+                }
                 await onSaved();
                 setKey('');
                 setClear(false);
@@ -1409,6 +1487,29 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
             >
               <div className="settings-section-heading">
                 <h2>Local model</h2>
+                <label>
+                  Server profile
+                  <select value={profile} onChange={(e) => void selectProfile(e.target.value)}>
+                    <option value="default">Workspace default</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value="new">Add server profile…</option>
+                  </select>
+                </label>
+                {profile === 'new' && (
+                  <label>
+                    Profile name
+                    <input
+                      required
+                      maxLength={80}
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                    />
+                  </label>
+                )}
                 <p>Connect Frame to your organization’s local inference endpoint.</p>
               </div>
               <label>
@@ -1438,7 +1539,7 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
                   type="password"
                   autoComplete="new-password"
                   placeholder={
-                    initial.hasApiKey
+                    form.hasApiKey
                       ? 'Saved token — leave blank to keep'
                       : 'No authentication token required by default'
                   }
@@ -1592,8 +1693,9 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
                   setNotice('');
                   setBusy(true);
                   try {
+                    if (profile === 'new') throw new Error('Save the profile before testing.');
                     const result = await api<{ models: string[]; selectedModelFound: boolean }>(
-                      '/settings/test',
+                      '/settings/test?profile=' + profile,
                       'POST',
                       {},
                     );
@@ -1831,6 +1933,7 @@ function ProjectForm({
                 hidden={tab !== 'plugins'}
               >
                 <ProjectPlugins projectId={project.id} />
+                <ProjectMcp key={project.id} projectId={project.id} />
               </div>
               {user?.role === 'admin' && (
                 <div

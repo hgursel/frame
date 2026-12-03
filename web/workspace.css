@@ -139,3 +139,10 @@
     background: #0004;
   }
 }
+
+.mcp-arguments {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

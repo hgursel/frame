@@ -30,13 +30,13 @@ export function excelApi(
         { statusCode: 400 },
       );
   };
-  app.get('/api/excel/config', async () => ({
+  app.get('/api/excel/config', async (request) => ({
     origin,
     https: origin.startsWith('https:'),
     name: 'Frame for Excel',
     pilot: true,
     limits: excel.limits(),
-    contextWindow: excel.store.settings().contextWindow,
+    contextWindow: excel.store.userSettings(request.user.id).contextWindow,
   }));
   app.put('/api/excel/config', async (request) => ({ limits: excel.setLimits(request.body) }));
   app.get('/api/excel/manifest', async (_request, reply) =>

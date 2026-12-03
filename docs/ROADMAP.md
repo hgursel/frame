@@ -132,7 +132,7 @@ The registered-script plugin with per-operation JSON inputs, approvals, and `.en
 ## Next — Complete V1
 
 1. **OpenAI-compatible engine acceptance matrix:** record server version, model/quantization, template, context per request, tool calls, stop behavior, long-history compaction, and concurrency. Add compatibility fixtures without hard-coding model names.
-2. **MCP:** deferred at the owner's request in favor of Skills. If revisited, choose one maintained integration or narrow adapter with selected transports, secret references, connectivity tests, explicit trust, project scoping, and cleanup. Do not silently auto-approve. Online skill installation, if added, must display what code and dependencies will run first.
+2. **MCP deployment acceptance:** Validate the Microsoft Learn preset and organization-installed stdio servers with the chosen model. Frame supports admin-reviewed tools, project opt-in, and lookup-only scheduled use.
 3. **Knowledge refinements:** broader external OKF compatibility, semantic contradiction review, richer dependency tracking, and larger knowledge quotas. Scheduled structural health checks and controlled conversation learning are implemented; no autonomous factual verification.
 4. **Packaging and diagnostics:** repeatable Ubuntu installer/uninstaller, dependency checks, sanitized diagnostics, admin password/token rotation, backup/restore commands, and signed versioned releases. Avoid unattended self-updates.
 

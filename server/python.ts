@@ -92,6 +92,7 @@ export class PythonRuntime {
   private error = '';
   /** A readiness check spawns Python; chat turns and the settings poll reuse a recent success. */
   private readyUntil = 0;
+  private cached?: DocumentRuntimeStatus;
   readonly executable: string;
   constructor(readonly dataDir: string) {
     this.executable =
@@ -99,15 +100,27 @@ export class PythonRuntime {
   }
   async status(): Promise<DocumentRuntimeStatus> {
     if (this.installing) return { state: 'installing', message: 'Installing document tools…' };
-    const ready = { state: 'ready', message: 'PDF and DOCX tools are ready.' } as const;
-    if (Date.now() < this.readyUntil && existsSync(this.executable)) return ready;
+    const ready = {
+      state: 'ready',
+      message: 'Document, data analysis, and Excel packages are ready.',
+    } as const;
+    if (Date.now() < this.readyUntil && this.cached && existsSync(this.executable))
+      return this.cached;
     try {
-      if (
-        existsSync(this.executable) &&
-        (await documentCommand(this.executable, { command: 'status' })).ready
-      ) {
-        this.readyUntil = Date.now() + 60_000;
-        return ready;
+      if (existsSync(this.executable)) {
+        const result = await documentCommand(this.executable, { command: 'status' });
+        if (result.ready) this.cached = ready;
+        else if (Array.isArray(result.missing))
+          this.cached = {
+            state: result.documentsReady ? 'ready' : 'missing',
+            upgradeAvailable: true,
+            message: 'Install or update these Python packages: ' + result.missing.join(', ') + '.',
+          };
+        else this.cached = undefined;
+        if (this.cached) {
+          this.readyUntil = Date.now() + 60000;
+          return this.cached;
+        }
       }
     } catch {
       /* Show actionable local setup state. */
@@ -129,6 +142,7 @@ export class PythonRuntime {
         ),
       );
     this.error = '';
+    this.cached = undefined;
     this.readyUntil = 0;
     this.installing = (async () => {
       await mkdir(path.join(this.dataDir, 'python'), { recursive: true, mode: 0o700 });
@@ -153,7 +167,7 @@ export class PythonRuntime {
         ],
         '',
         undefined,
-        180000,
+        600000,
       );
       if (!(await documentCommand(this.executable, { command: 'status' })).ready)
         throw new Error('Version check failed');
