@@ -896,7 +896,7 @@ function Workspace() {
         {page === 'settings' ? (
           <UserSettings theme={theme} onThemeChange={setTheme} />
         ) : page === 'admin' && user?.role === 'admin' && settings ? (
-          <Settings initial={settings} onSaved={refresh} />
+          <Settings onSaved={refresh} />
         ) : page === 'scheduled' ? (
           <ScheduledPanel projects={projects} />
         ) : page === 'knowledge' && project ? (
@@ -1287,8 +1287,8 @@ function Workspace() {
   );
 }
 
-function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () => Promise<void> }) {
-  const [form, setForm] = useState(initial);
+function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [form, setForm] = useState<PublicSettings>();
   const [profile, setProfile] = useState('default');
   const [profileName, setProfileName] = useState('');
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -1315,7 +1315,17 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
   };
   useEffect(() => {
     void refreshProfiles().catch((e) => setError(e.message));
-    void selectProfile('default');
+    let active = true;
+    api<PublicSettings>('/admin/model-profiles/default')
+      .then((saved) => {
+        if (active) setForm(saved);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
   const tabs = [
     'users',
@@ -1342,6 +1352,22 @@ function Settings({ initial, onSaved }: { initial: PublicSettings; onSaved: () =
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  if (!form)
+    return (
+      <section className="settings-panel">
+        <h1>Admin Settings</h1>
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button disabled={busy} onClick={() => void selectProfile('default')}>
+              Retry
+            </button>
+          </>
+        ) : (
+          <p role="status">Loading model settings…</p>
+        )}
+      </section>
+    );
   return (
     <section className="settings-panel settings-page" data-topic={tab}>
       <h1>Admin Settings</h1>

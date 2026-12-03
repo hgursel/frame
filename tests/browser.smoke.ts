@@ -146,6 +146,11 @@ try {
   await page.getByLabel('Model ID', { exact: true }).fill('local-test-model');
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Settings saved' }).waitFor();
+  assert.equal(
+    store.settings().baseUrl,
+    `http://127.0.0.1:${(model.address() as { port: number }).port}/v1`,
+    'The first chat must use the endpoint entered in model settings',
+  );
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await page.getByLabel('Project name', { exact: true }).fill('Infrastructure');
   await page
