@@ -8,6 +8,7 @@ type User = {
   role: 'admin' | 'user';
   disabled: number;
   mustChangePassword: number;
+  modelProfileId?: string | null;
 };
 const UserContext = createContext<User | undefined>(undefined);
 export const useUser = () => useContext(UserContext);
@@ -109,6 +110,7 @@ export function AccountSettings() {
 export function UsersSettings() {
   const self = useUser();
   const [users, setUsers] = useState<User[]>([]);
+  const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('user');
@@ -117,7 +119,15 @@ export function UsersSettings() {
   const [notice, setNotice] = useState('');
   const refresh = () => api<User[]>('/admin/users').then(setUsers);
   useEffect(() => {
+    const load = () => {
+      void api<{ id: string; name: string }[]>('/admin/model-profiles')
+        .then(setProfiles)
+        .catch((e) => setNotice(e.message));
+    };
+    load();
+    window.addEventListener('frame-model-profiles', load);
     void refresh().catch((e) => setNotice(e.message));
+    return () => window.removeEventListener('frame-model-profiles', load);
   }, []);
   const update = async (user: User, body: unknown) => {
     try {
@@ -206,11 +216,15 @@ export function UsersSettings() {
           <strong>{u.username}</strong> · {u.role} · {u.disabled ? 'Disabled' : 'Active'}
           {u.mustChangePassword ? ' · Password change required' : ''}
           <form
-            key={`${u.displayName}:${u.email}`}
+            key={`${u.displayName}:${u.email}:${u.modelProfileId}`}
             onSubmit={(e) => {
               e.preventDefault();
               const data = new FormData(e.currentTarget);
-              void update(u, { displayName: data.get('displayName'), email: data.get('email') });
+              void update(u, {
+                displayName: data.get('displayName'),
+                email: data.get('email'),
+                modelProfileId: data.get('modelProfileId') || null,
+              });
             }}
           >
             <label>
@@ -220,6 +234,17 @@ export function UsersSettings() {
             <label>
               Email
               <input name="email" type="email" maxLength={254} defaultValue={u.email} />
+            </label>
+            <label>
+              LLM server
+              <select name="modelProfileId" defaultValue={u.modelProfileId || ''}>
+                <option value="">Workspace default</option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <button>Save profile</button>
           </form>

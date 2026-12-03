@@ -52,7 +52,7 @@ export class SchemaNotes {
     readonly store: Store,
     readonly schema: SchemaCache,
     readonly generator: Generator,
-    readonly settings: () => StoredSettings,
+    readonly settings: (projectId: string) => StoredSettings,
     readonly driver: () => SqlDriver,
   ) {
     store.db
@@ -293,7 +293,8 @@ export class SchemaNotes {
       throw fail('Wait for schema initialization to finish.', 409);
     if (this.schema.status(projectId).state === 'empty')
       throw fail('Initialize schema knowledge before enriching it.', 409);
-    if (!this.settings().modelId) throw fail('Configure your local model in Settings first.');
+    if (!this.settings(projectId).modelId)
+      throw fail('Configure your local model in Settings first.');
     const controller = new AbortController();
     const status: NotesStatus = { state: 'running', count: 0, progress: 'Reading cached schema' };
     const job = { controller, status, done: Promise.resolve() };
@@ -340,8 +341,11 @@ export class SchemaNotes {
       signal.throwIfAborted();
     }
   }
-  private async ask(prompt: string, maxTokens: number, signal: AbortSignal) {
-    const raw = await this.generator.complete({ system: SYSTEM, prompt, maxTokens }, signal);
+  private async ask(projectId: string, prompt: string, maxTokens: number, signal: AbortSignal) {
+    const raw = await this.generator.complete(
+      { projectId, system: SYSTEM, prompt, maxTokens },
+      signal,
+    );
     signal.throwIfAborted();
     const parsed = extractJson(raw.replace(/^\s*<think>[\s\S]*?<\/think>/, ''));
     if (!parsed) throw new Error('The local model did not return a valid knowledge object.');
@@ -381,6 +385,7 @@ export class SchemaNotes {
       index++;
       status.progress = `Closing vocabulary gaps · ${index}/${Math.min(open.length, MAX_GAPS)}`;
       const parsed = await this.ask(
+        projectId,
         vocabularyPrompt(projectId, gap.term, candidates, this),
         200,
         signal,
@@ -436,7 +441,7 @@ export class SchemaNotes {
     signal: AbortSignal,
     status: NotesStatus,
   ) {
-    const modelId = this.settings().modelId;
+    const modelId = this.settings(projectId).modelId;
     const insert = this.store.db.prepare(
       'INSERT OR REPLACE INTO mssql_notes VALUES (?,?,?,?,?,?,?,?,?)',
     );
@@ -458,7 +463,7 @@ export class SchemaNotes {
       )
         continue;
       const facts = factsOf(object);
-      const parsed = await this.ask(objectPrompt(object, facts), 700, signal);
+      const parsed = await this.ask(projectId, objectPrompt(object, facts), 700, signal);
       const note = validateNote(parsed, object);
       if (!note) throw new Error('The local model returned an invalid object note.');
       insert.run(
@@ -487,7 +492,7 @@ export class SchemaNotes {
     status: NotesStatus,
   ) {
     const clusters = components(objects);
-    const modelId = this.settings().modelId;
+    const modelId = this.settings(projectId).modelId;
     let index = 0;
     for (const cluster of clusters.slice(0, MAX_DOMAINS)) {
       await this.yield(signal, projectId, status);
@@ -500,7 +505,7 @@ export class SchemaNotes {
             `${o.schema}.${o.name} (${text(o.summary || o.kind, 160)}) references ${JSON.stringify(JSON.parse(o.refs || '[]').slice(0, 4))}`,
         )
         .join('\n');
-      const parsed = await this.ask(domainPrompt(members), 500, signal);
+      const parsed = await this.ask(projectId, domainPrompt(members), 500, signal);
       const title = text(parsed?.title, 60);
       const body = text(parsed?.summary, 900);
       if (!title || !body) continue;
@@ -543,12 +548,12 @@ export class SchemaNotes {
       .sort((a, b) => b[1] - a[1])
       .slice(0, MAX_GLOSSARY)
       .map(([term]) => term);
-    const modelId = this.settings().modelId;
+    const modelId = this.settings(projectId).modelId;
     for (let i = 0; i < terms.length; i++) {
       await this.yield(signal, projectId, status);
       const batch = terms.slice(i, i + 1);
       status.progress = `Defining recurring terms · ${i + 1}/${terms.length}`;
-      const parsed = await this.ask(glossaryPrompt(batch, objects), 900, signal);
+      const parsed = await this.ask(projectId, glossaryPrompt(batch, objects), 900, signal);
       const entries = parsed?.terms;
       if (!entries || typeof entries !== 'object') continue;
       for (const [term, meaning] of Object.entries(entries)) {

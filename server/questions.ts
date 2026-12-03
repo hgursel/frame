@@ -56,11 +56,17 @@ export class Questions extends EventEmitter {
   get(id: string) {
     return this.pending.get(id)?.request;
   }
-  ask(conversationId: string, runId: string, args: unknown, signal: AbortSignal) {
+  ask(
+    conversationId: string,
+    runId: string,
+    args: unknown,
+    signal: AbortSignal,
+    mcpAction?: QuestionRequest['mcpAction'],
+  ) {
     const parsed = questionSchema.parse(args);
     if (signal.aborted) return Promise.reject(new Error('Task stopped.'));
     if (this.pending.has(conversationId)) throw fail('Answer the pending questions first.');
-    const request = { id: randomUUID(), runId, questions: parsed.questions };
+    const request = { id: randomUUID(), runId, questions: parsed.questions, mcpAction };
     return new Promise<unknown>((resolve, reject) => {
       const cleanup = () => {
         signal.removeEventListener('abort', abort);

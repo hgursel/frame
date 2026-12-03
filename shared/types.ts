@@ -99,6 +99,7 @@ export interface ChatMetrics {
   };
 }
 export interface WorkerInput {
+  mcp?: import('./mcp.js').McpRunTool[];
   browser?: boolean;
   scheduling?: { timezone: string; now: string };
   scheduledRun?: { recipients: string[]; attachments: string };
@@ -171,6 +172,7 @@ export interface KnowledgeDocument {
   updatedAt: string;
 }
 export interface DocumentRuntimeStatus {
+  upgradeAvailable?: boolean;
   state: 'ready' | 'missing' | 'installing' | 'error';
   message: string;
 }

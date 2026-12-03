@@ -53,7 +53,7 @@ export class MssqlPlugin extends EventEmitter {
   constructor(
     readonly store: Store,
     readonly driver: SqlDriver = new TediousDriver(),
-    generator: Generator = new LocalGenerator(() => store.settings()),
+    generator: Generator = new LocalGenerator((id) => store.projectSettings(id)),
   ) {
     super();
     this.schema = new SchemaCache(store, driver);
@@ -61,7 +61,7 @@ export class MssqlPlugin extends EventEmitter {
       store,
       this.schema,
       generator,
-      () => store.settings(),
+      (id) => store.projectSettings(id),
       () => this.driver,
     );
     store.db

@@ -347,3 +347,90 @@ test('background knowledge generation shares the foreground capacity budget', as
     await f.cleanup();
   }
 });
+
+test('two owners route simultaneous chat turns, credentials and limits to their assigned servers', async () => {
+  const seen: { slot: number; model: string; auth: string | undefined }[] = [];
+  const finish: (() => void)[] = [];
+  const servers = [0, 1].map((slot) =>
+    createServer(async (req, res) => {
+      let raw = '';
+      for await (const part of req) raw += part;
+      seen.push({ slot, model: JSON.parse(raw).model, auth: req.headers.authorization });
+      finish.push(() =>
+        res
+          .writeHead(200, { 'content-type': 'text/event-stream' })
+          .end(
+            'data: ' +
+              JSON.stringify({
+                choices: [
+                  {
+                    index: 0,
+                    delta: { role: 'assistant', content: 'Done' },
+                    finish_reason: 'stop',
+                  },
+                ],
+              }) +
+              '\n\ndata: [DONE]\n\n',
+          ),
+      );
+    }),
+  );
+  await Promise.all(servers.map((s) => new Promise<void>((r) => s.listen(0, '127.0.0.1', r))));
+  const f = await appFixture('profiles');
+  await f.signIn();
+  try {
+    const values = (i: number) => ({
+      ...f.store.settings(),
+      baseUrl: 'http://127.0.0.1:' + (servers[i]!.address() as { port: number }).port + '/v1',
+      modelId: 'model-' + i,
+      apiKey: 'key-' + i,
+      maxConcurrentRequests: 1,
+      contextWindow: 16384 * (i + 1),
+    });
+    f.store.saveSettings(values(0));
+    const bob = await user(f, 'profile-user');
+    const created = await f.auth('/admin/model-profiles', 'POST', {
+      ...values(1),
+      name: 'Second server',
+    });
+    assert.equal(created.statusCode, 200, created.body);
+    const profileId = created.json().id;
+    assert.equal(
+      (await f.auth('/admin/users/' + bob.id, 'PATCH', { modelProfileId: profileId })).statusCode,
+      200,
+    );
+    assert.equal((await bob.call('/admin/model-profiles/' + profileId)).statusCode, 403);
+    assert.equal((await bob.call('/admin/mcp')).statusCode, 403);
+    const settings = (await bob.call('/settings')).json();
+    assert.equal(settings.modelId, 'model-1');
+    assert.equal(settings.baseUrl, '');
+    assert.equal(settings.apiKey, undefined);
+    assert.equal((await bob.call('/excel/config')).json().contextWindow, 32768);
+    for (const call of [f.auth, bob.call]) {
+      const projectId = (await call('/projects')).json()[0].id;
+      const c = (await call('/conversations', 'POST', { projectId })).json();
+      assert.equal(
+        (
+          await call('/conversations/' + c.id + '/messages', 'POST', {
+            text: 'Hello',
+            requestId: randomUUID(),
+          })
+        ).statusCode,
+        202,
+      );
+    }
+    await waitUntil(() => seen.length === 2);
+    assert.deepEqual(
+      seen.sort((a, b) => a.slot - b.slot),
+      [0, 1].map((slot) => ({ slot, model: 'model-' + slot, auth: 'Bearer key-' + slot })),
+    );
+    finish.forEach((end) => end());
+    await waitUntil(() => !f.runner.active.size);
+  } finally {
+    await f.cleanup();
+    servers.forEach((s) => {
+      s.closeAllConnections();
+      s.close();
+    });
+  }
+});

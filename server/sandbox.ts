@@ -11,7 +11,7 @@ export type Sandbox = {
   pythonPath?: string;
 };
 /** Empty mount namespace: never bind the host root, home, /proc, sockets, or Frame data. */
-export function sandboxArgs(config: Sandbox, command: string) {
+export function sandboxArgs(config: Sandbox, command: string | string[]) {
   const writable = realpathSync(config.writable);
   const args = [
     '--die-with-parent',
@@ -61,7 +61,9 @@ export function sandboxArgs(config: Sandbox, command: string) {
     '/tmp',
     '--setenv',
     'PATH',
-    '/usr/local/bin:/usr/bin:/bin',
+    [config.pythonPath && path.dirname(config.pythonPath), '/usr/local/bin', '/usr/bin', '/bin']
+      .filter(Boolean)
+      .join(':'),
     '--setenv',
     'LANG',
     'C.UTF-8',
@@ -70,7 +72,11 @@ export function sandboxArgs(config: Sandbox, command: string) {
     writable,
   );
   if (config.pythonPath) args.push('--setenv', 'FRAME_PYTHON', config.pythonPath);
-  return [...args, '--', '/bin/bash', '--noprofile', '--norc', '-c', command];
+  return [
+    ...args,
+    '--',
+    ...(Array.isArray(command) ? command : ['/bin/bash', '--noprofile', '--norc', '-c', command]),
+  ];
 }
 export function sandboxExec(config: Sandbox, command: string, signal?: AbortSignal, timeout = 120) {
   return new Promise<string>((resolve, reject) => {

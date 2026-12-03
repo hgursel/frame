@@ -39,7 +39,9 @@ const labels: Record<string, string> = {
   create_document: 'Create Word document',
 };
 export const toolLabel = (name?: string) =>
-  name ? labels[name] || name.replaceAll('_', ' ') : 'Tool result';
+  name
+    ? labels[name] || name.replace(/^mcp_[a-f0-9]{12}_/, 'MCP · ').replaceAll('_', ' ')
+    : 'Tool result';
 export function statusLabel(status: string) {
   if (!status.startsWith('Running ')) return status;
   const label = toolLabel(status.slice('Running '.length));

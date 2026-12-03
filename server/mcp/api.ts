@@ -1,0 +1,34 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import type { McpService } from './service.js';
+export function mcpApi(app: FastifyInstance, mcp: McpService) {
+  app.get('/api/admin/mcp', () => mcp.list());
+  app.post('/api/admin/mcp', (req) => mcp.save(req.body));
+  type Server = { Params: { server: string } };
+  app.put<Server>('/api/admin/mcp/:server', (req) => mcp.save(req.body, req.params.server));
+  app.post<Server>('/api/admin/mcp/:server/test', async (req) => {
+    try {
+      return await mcp.test(req.params.server);
+    } catch {
+      throw Object.assign(
+        new Error(
+          'MCP discovery failed. Check the endpoint or installed executable and its arguments.',
+        ),
+        { statusCode: 422 },
+      );
+    }
+  });
+  app.put<Server>('/api/admin/mcp/:server/tools', (req) => {
+    mcp.review(req.params.server, req.body);
+    return { ok: true };
+  });
+  app.get<{ Params: { id: string } }>('/api/projects/:id/mcp', (req) => mcp.project(req.params.id));
+  app.put<{ Params: { id: string; server: string } }>('/api/projects/:id/mcp/:server', (req) => {
+    mcp.select(
+      req.params.id,
+      req.params.server,
+      z.object({ enabled: z.boolean() }).parse(req.body).enabled,
+    );
+    return { ok: true };
+  });
+}

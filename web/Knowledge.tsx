@@ -42,12 +42,12 @@ export function DocumentTools() {
     <div className="scope-note document-tools">
       <h2>Document tools</h2>
       <p>{status?.message || 'Checking Python environment…'}</p>
-      {status && status.state !== 'ready' && (
+      {status && (status.state !== 'ready' || status.upgradeAvailable) && (
         <>
           <p className="muted small">
-            Install a private Python environment for PDF/DOCX reading and generation. This downloads
-            pinned packages from PyPI once; document processing and model requests stay local.
-            Ubuntu needs python3-venv.
+            Install a private Python environment for PDF/DOCX tools, pandas, NumPy, openpyxl, and
+            XlsxWriter. This downloads pinned packages from PyPI once; document processing and model
+            requests stay local. Ubuntu needs python3-venv.
           </p>
           <label className="check">
             <input
@@ -55,7 +55,7 @@ export function DocumentTools() {
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
-            Allow downloading and installing document packages on this server
+            Allow downloading and installing Python packages on this server
           </label>
           <button
             disabled={!confirmed || status.state === 'installing'}
@@ -69,7 +69,11 @@ export function DocumentTools() {
               }
             }}
           >
-            {status.state === 'installing' ? 'Installing…' : 'Install document tools'}
+            {status.state === 'installing'
+              ? 'Installing…'
+              : status.upgradeAvailable
+                ? 'Update Python packages'
+                : 'Install document tools'}
           </button>
         </>
       )}

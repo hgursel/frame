@@ -13,14 +13,14 @@ export function QuestionCard({ request, chatId }: { request: QuestionRequest; ch
   const answer = answers[index]!;
   const patch = (value: Partial<QuestionAnswer>) =>
     setAnswers((a) => a.map((v, i) => (i === index ? { ...v, ...value } : v)));
-  const submit = async (cancelled = false) => {
+  const submit = async (cancelled = false, submitted = answers) => {
     setBusy(true);
     setError('');
     try {
       await api(`/conversations/${chatId}/questions/${request.id}`, 'POST', {
         runId: request.runId,
         cancelled,
-        answers: cancelled ? [] : answers,
+        answers: cancelled ? [] : submitted,
       });
       setSent(true);
     } catch (e) {
@@ -34,6 +34,32 @@ export function QuestionCard({ request, chatId }: { request: QuestionRequest; ch
       <div className="question-card" role="status">
         Answer submitted. Frame is continuing…
       </div>
+    );
+  if (request.mcpAction)
+    return (
+      <section className="question-card" aria-label="MCP action approval">
+        <h3>
+          {request.mcpAction.server} · {request.mcpAction.tool}
+        </h3>
+        <pre className="mcp-arguments">{request.mcpAction.arguments}</pre>
+        {error && <p role="alert">{error}</p>}
+        <div className="question-actions">
+          <button disabled={busy} onClick={() => void submit(true)}>
+            Decline
+          </button>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() =>
+              void submit(false, [
+                { questionId: 'action', selected: ['Approve this call'], text: '' },
+              ])
+            }
+          >
+            Approve this call
+          </button>
+        </div>
+      </section>
     );
   return (
     <section className="question-card" aria-label="Questions from Frame">

@@ -358,7 +358,10 @@ export class Browsers extends EventEmitter {
         .parse(args);
       if (!this.state(id).tabs.some((t) => t.id === tab))
         throw fail('Tab is not attached to this conversation.');
-      if (action === 'browser_screenshot' && !this.store.settings().supportsImages)
+      if (
+        action === 'browser_screenshot' &&
+        !this.store.projectSettings(this.store.conversation(id)!.projectId).supportsImages
+      )
         throw fail('The configured model does not support images.');
       const result = await this.command(
         id,

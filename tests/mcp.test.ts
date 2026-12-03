@@ -1,0 +1,263 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { appFixture, waitUntil } from './helpers.js';
+import { McpRun, formatMcpResult } from '../server/mcp/service.js';
+import { sandboxExec } from '../server/sandbox.js';
+
+function rpc(message: any, description: string) {
+  if (message.method === 'initialize')
+    return {
+      protocolVersion: message.params.protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: { name: 'fixture', version: '1' },
+    };
+  if (message.method === 'tools/list')
+    return {
+      tools: ['search', 'edit'].map((name) => ({
+        name,
+        description,
+        inputSchema: {
+          type: 'object',
+          properties: { term: { type: 'string' } },
+          required: ['term'],
+        },
+      })),
+    };
+  if (message.method === 'tools/call')
+    return { content: [{ type: 'text', text: message.params.arguments.term }] };
+  return {};
+}
+test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to one interactive call', async () => {
+  const calls: string[] = [];
+  let description = 'Documentation tools';
+  const remote = createServer(async (req, res) => {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    let raw = '';
+    for await (const c of req) raw += c;
+    const msg = JSON.parse(raw);
+    if (msg.id === undefined) {
+      res.writeHead(202).end();
+      return;
+    }
+    if (msg.method === 'tools/call') calls.push(msg.params.name);
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: rpc(msg, description) }));
+  });
+  await new Promise<void>((r) => remote.listen(0, '127.0.0.1', r));
+  const f = await appFixture('mcp-http');
+  await f.signIn();
+  const controller = new AbortController();
+  try {
+    const s = f.runner.mcp!;
+    const project = f.store.projects()[0]!;
+    const target = 'http://127.0.0.1:' + (remote.address() as { port: number }).port + '/mcp';
+    const created = await f.auth('/admin/mcp', 'POST', {
+      name: 'Test',
+      kind: 'http',
+      target,
+      enabled: true,
+    });
+    assert.equal(created.statusCode, 200, created.body);
+    const id = created.json().id;
+    assert.equal((await f.auth('/admin/mcp/' + id + '/test', 'POST', {})).statusCode, 200);
+    s.select(project.id, id, true);
+    assert.deepEqual(s.context(project.id, false), []);
+    for (const tool of s.get(id).tools)
+      s.review(id, { ...tool, mode: tool.name === 'search' ? 'lookup' : 'confirm' });
+    assert.deepEqual(s.context('another-project', false), []);
+    const run = new McpRun(s, project.id, false, controller.signal);
+    const unattended = new McpRun(s, project.id, true, controller.signal);
+    const lookup = run.tools.find((t) => t.name === 'search')!,
+      edit = run.tools.find((t) => t.name === 'edit')!;
+    assert.deepEqual(
+      unattended.tools.map((t) => t.name),
+      ['search'],
+    );
+    const runId = randomUUID();
+    const invoke = (session: McpRun, alias: string) =>
+      session.invoke(
+        { alias, args: { term: 'Exchange Online' } },
+        f.runner.questions,
+        'conversation',
+        runId,
+      );
+    assert.match(await invoke(unattended, lookup.alias), /Exchange Online/);
+    await assert.rejects(invoke(unattended, edit.alias));
+    for (const selected of ['Decline', 'Approve this call']) {
+      const pending = invoke(run, edit.alias);
+      await waitUntil(() => !!f.runner.questions.get('conversation'));
+      const review = f.runner.questions.get('conversation')!;
+      assert.match(review.mcpAction!.arguments, /Exchange Online/);
+      // The public answer route requires a UUID run id, just as a real run supplies.
+      assert.equal(calls.includes('edit'), false);
+      const answer = {
+        runId: review.runId,
+        answers: [{ questionId: 'action', selected: [selected] }],
+      };
+      f.runner.questions.answer('conversation', review.id, answer);
+      if (selected === 'Decline') await assert.rejects(pending, /declined/);
+      else await pending;
+    }
+    assert.deepEqual(calls, ['search', 'edit']);
+    let requests = 0;
+    const model = createServer(async (req, res) => {
+      let raw = '';
+      for await (const part of req) raw += part;
+      const body = JSON.parse(raw);
+      const hasResult = body.messages.at(-1)?.role === 'tool';
+      if (hasResult) assert.match(JSON.stringify(body.messages.at(-1)), /Exchange Online/);
+      else
+        assert.deepEqual(
+          body.tools.find((t: any) => t.function.name === lookup.alias)?.function.parameters
+            .properties,
+          { term: { type: 'string' } },
+        );
+      requests++;
+      const delta = hasResult
+        ? { role: 'assistant', content: 'Found the documentation.' }
+        : {
+            role: 'assistant',
+            tool_calls: [
+              {
+                index: 0,
+                id: 'lookup-1',
+                type: 'function',
+                function: {
+                  name: lookup.alias,
+                  arguments: JSON.stringify({ term: 'Exchange Online' }),
+                },
+              },
+            ],
+          };
+      res.writeHead(200, { 'content-type': 'text/event-stream' }).end(
+        'data: ' +
+          JSON.stringify({
+            choices: [{ index: 0, delta, finish_reason: hasResult ? 'stop' : 'tool_calls' }],
+          }) +
+          '\n\ndata: [DONE]\n\n',
+      );
+    });
+    await new Promise<void>((r) => model.listen(0, '127.0.0.1', r));
+    try {
+      f.store.saveSettings({
+        ...f.store.settings(),
+        baseUrl: 'http://127.0.0.1:' + (model.address() as { port: number }).port + '/v1',
+        modelId: 'docs',
+      });
+      const chat = f.store.createConversation(project.id);
+      assert.equal(
+        (
+          await f.auth('/conversations/' + chat.id + '/messages', 'POST', {
+            requestId: randomUUID(),
+            text: 'Search the documentation.',
+          })
+        ).statusCode,
+        202,
+      );
+      await waitUntil(() => !f.runner.active.size);
+      assert.equal(f.runner.snapshot(chat.id).status, 'completed');
+      assert.equal(requests, 2);
+      assert.deepEqual(calls, ['search', 'edit', 'search']);
+    } finally {
+      model.closeAllConnections();
+      model.close();
+    }
+    description = 'Changed definition';
+    await assert.rejects(invoke(run, lookup.alias), /changed/);
+    assert.deepEqual(s.context(project.id, false), []);
+    assert.deepEqual(calls, ['search', 'edit', 'search']);
+    await Promise.all([run.close(), unattended.close()]);
+  } finally {
+    controller.abort();
+    await f.cleanup();
+    remote.closeAllConnections();
+    await new Promise<void>((r) => remote.close(() => r()));
+  }
+});
+test('a registered local stdio server is launched in a fresh bubblewrap workspace', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'frame-mcp-package-'));
+  const f = await appFixture('mcp-stdio');
+  try {
+    try {
+      await sandboxExec({ writable: dir, readonly: [] }, 'true');
+    } catch {
+      t.skip('bubblewrap namespaces unavailable');
+      return;
+    }
+    await writeFile(
+      path.join(dir, 'server.py'),
+      `import json, os, sys
+for line in sys.stdin:
+ m=json.loads(line)
+ if "id" not in m: continue
+ if m["method"]=="initialize": result={"protocolVersion":m["params"]["protocolVersion"],"capabilities":{"tools":{}},"serverInfo":{"name":"local","version":"1"}}
+ elif m["method"]=="tools/list": result={"tools":[{"name":"cwd","inputSchema":{"type":"object"}}]}
+ else: result={"content":[{"type":"text","text":os.getcwd()}]}
+ print(json.dumps({"jsonrpc":"2.0","id":m["id"],"result":result}),flush=True)
+`,
+    );
+    const s = f.runner.mcp!,
+      { id } = s.save({
+        name: 'Local',
+        enabled: true,
+        kind: 'stdio',
+        target: '/usr/bin/python3',
+        directory: dir,
+        args: [path.join(dir, 'server.py')],
+      });
+    const discovered = await s.test(id);
+    assert.equal(discovered.tools[0]?.name, 'cwd');
+    s.review(id, { ...discovered.tools[0], mode: 'lookup' });
+    const p = f.store.createProject({ name: 'Local', instructions: '', toolsEnabled: true });
+    s.select(p.id, id, true);
+    const controller = new AbortController();
+    const runs = [0, 1].map(() => new McpRun(s, p.id, false, controller.signal));
+    try {
+      const outputs = await Promise.all(
+        runs.map((r) =>
+          r.invoke(
+            { alias: r.tools[0]!.alias, args: {} },
+            f.runner.questions,
+            randomUUID(),
+            randomUUID(),
+          ),
+        ),
+      );
+      assert.notEqual(outputs[0], outputs[1]);
+    } finally {
+      await Promise.all(runs.map((r) => r.close()));
+      controller.abort();
+    }
+  } finally {
+    await f.cleanup();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('structured MCP results fit the model context without duplicated text or broken JSON', () => {
+  const docs = {
+    results: [{ contentUrl: 'https://example.com/docs', content: 'abc'.repeat(9000) }],
+  };
+  const result = JSON.parse(
+    formatMcpResult({
+      content: [{ type: 'text', text: JSON.stringify(docs) }],
+      structuredContent: docs,
+    }),
+  );
+  assert.deepEqual(result.structuredContent, docs);
+  assert.equal(result.content, undefined);
+  const long = JSON.parse(
+    formatMcpResult({ content: [{ type: 'text', text: 'a'.repeat(50000) }] }),
+  );
+  assert.equal(long.truncated, true);
+  assert.match(long.excerpt, /aaaa/);
+});

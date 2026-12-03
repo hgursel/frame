@@ -4,7 +4,7 @@ import { localEndpoint } from '../../security.js';
 export interface Generator {
   /** One bounded, non-streaming completion. Returns raw assistant text. */
   complete(
-    request: { system: string; prompt: string; maxTokens: number },
+    request: { projectId?: string; system: string; prompt: string; maxTokens: number },
     signal: AbortSignal,
   ): Promise<string>;
 }
@@ -12,12 +12,12 @@ export interface Generator {
  * Enrichment uses the configured OpenAI-compatible endpoint. It is deliberately not a Pi agent session: no tools, no history, one JSON answer.
  */
 export class LocalGenerator implements Generator {
-  constructor(readonly settings: () => StoredSettings) {}
+  constructor(readonly settings: (projectId?: string) => StoredSettings) {}
   async complete(
-    request: { system: string; prompt: string; maxTokens: number },
+    request: { projectId?: string; system: string; prompt: string; maxTokens: number },
     signal: AbortSignal,
   ) {
-    const settings = this.settings();
+    const settings = this.settings(request.projectId);
     if (!settings.modelId) throw new Error('Configure your local model in Settings first.');
     const endpoint = localEndpoint(settings.baseUrl);
     // A reasoning model may spend the entire old 700-token cap before emitting any JSON.
