@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
 import { type EmailDraft, type SmtpSettings } from '../shared/email.js';
@@ -243,9 +244,9 @@ function EmailCard({ chatId, incoming }: { chatId: string; incoming: EmailDraft 
   };
   const active = draft.status === 'draft' || draft.status === 'sending';
   return (
-    <details className="email-card" open={active || editing}>
+    <details className="email-card" data-status={draft.status} open={active || editing}>
       <summary>
-        Email · {draft.subject} ·{' '}
+        <Icon name="envelope" size={16} /> Email · {draft.subject} ·{' '}
         {draft.status === 'accepted'
           ? 'Accepted by SMTP'
           : draft.status === 'draft'

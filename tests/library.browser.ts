@@ -208,8 +208,8 @@ try {
   if (!(await page.getByLabel('Project menu: People and Contracts').isVisible()))
     await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
   await page
-    .getByRole('button', { name: 'People and Contracts', exact: false })
-    .filter({ has: page.locator('.folder') })
+    .getByRole('navigation', { name: 'Projects' })
+    .getByRole('button', { name: 'People and Contracts', exact: true })
     .click();
   await page
     .getByPlaceholder('Ask Frame anything about your work…')

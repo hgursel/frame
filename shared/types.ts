@@ -30,6 +30,10 @@ export interface Project {
   toolsEnabled: boolean;
 }
 export interface Conversation {
+  pinned?: boolean;
+  archived?: boolean;
+  /** Null inherits all project-enabled MCP servers. An empty list disables MCP. */
+  mcpServers?: string[] | null;
   scheduled?: boolean;
   id: string;
   projectId: string;
@@ -47,6 +51,7 @@ export interface DisplayMessage {
   attachments?: { id: string; name: string }[];
   images?: { id: string }[];
   proposal?: { title: string; text: string; targetId?: string; revision?: string };
+  emailDraftId?: string;
   excelProposalId?: string;
   knowledgeSourceId?: string;
   sqlResult?: SqlResult;

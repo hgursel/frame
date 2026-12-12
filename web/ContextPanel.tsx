@@ -1,4 +1,5 @@
 import { copyText } from './browser-compat.js';
+import { Icon } from './Icon.js';
 import React from 'react';
 import type { ChatMetrics, PublicSettings } from '../shared/types.js';
 
@@ -143,6 +144,7 @@ export function CopyMessage({ text }: { text: string }) {
         );
       }}
     >
+      <Icon name="copy" size={15} />
       {notice || 'Copy'}
     </button>
   );

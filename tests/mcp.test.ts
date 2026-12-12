@@ -71,8 +71,43 @@ test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to
     assert.equal((await f.auth('/admin/mcp/' + id + '/test', 'POST', {})).statusCode, 200);
     s.select(project.id, id, true);
     assert.deepEqual(s.context(project.id, false), []);
-    for (const tool of s.get(id).tools)
-      s.review(id, { ...tool, mode: tool.name === 'search' ? 'lookup' : 'confirm' });
+    const changes = s
+      .get(id)
+      .tools.map((t) => ({
+        name: t.name,
+        fingerprint: t.fingerprint,
+        previous: t.mode,
+        mode: t.name === 'search' ? 'lookup' : 'confirm',
+      }));
+    const permissions = '/admin/mcp/' + id + '/tools';
+    const stale = await f.auth(permissions, 'PUT', [
+      changes[0],
+      { ...changes[1], fingerprint: 'old' },
+    ]);
+    assert.equal(stale.statusCode, 409);
+    assert.deepEqual(s.context(project.id, false), []);
+    assert.equal((await f.auth(permissions, 'PUT', changes)).statusCode, 200);
+    assert.equal((await f.auth(permissions, 'PUT', changes)).statusCode, 409);
+    const muted = (
+      await f.auth('/conversations', 'POST', { projectId: project.id, mcpServers: [] })
+    ).json();
+    const patch = (params: object) => f.auth('/conversations/' + muted.id, 'PATCH', params);
+    assert.equal((await patch({ mcpServers: ['unavailable'] })).statusCode, 409);
+    assert.equal((await patch({ title: '   ' })).statusCode, 400);
+    assert.equal(
+      (await patch({ title: ' Team notes ', pinned: true, archived: true })).statusCode,
+      200,
+    );
+    const saved = (await f.auth('/conversations')).json().find((c: any) => c.id === muted.id);
+    assert.equal(saved.title, 'Team notes');
+    assert.equal(saved.pinned, true);
+    assert.equal(saved.archived, true);
+    assert.deepEqual(saved.mcpServers, []);
+    const restricted = new McpRun(s, project.id, false, controller.signal, saved.mcpServers);
+    assert.deepEqual(restricted.tools, []);
+    assert.deepEqual((await patch({ mcpServers: [id] })).json().mcpServers, [id]);
+    assert.equal((await patch({ mcpServers: null })).json().mcpServers, null);
+    assert.equal((await patch({ mcpServers: [] })).statusCode, 200);
     assert.deepEqual(s.context('another-project', false), []);
     const run = new McpRun(s, project.id, false, controller.signal);
     const unattended = new McpRun(s, project.id, true, controller.signal);
@@ -113,6 +148,25 @@ test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to
       let raw = '';
       for await (const part of req) raw += part;
       const body = JSON.parse(raw);
+      if (JSON.stringify(body.messages.at(-1)).includes('MCP disabled')) {
+        assert(!body.tools.some((t: any) => t.function.name.startsWith('mcp_')));
+        res
+          .writeHead(200, { 'content-type': 'text/event-stream' })
+          .end(
+            'data: ' +
+              JSON.stringify({
+                choices: [
+                  {
+                    index: 0,
+                    delta: { role: 'assistant', content: 'No MCP tools.' },
+                    finish_reason: 'stop',
+                  },
+                ],
+              }) +
+              '\n\ndata: [DONE]\n\n',
+          );
+        return;
+      }
       const hasResult = body.messages.at(-1)?.role === 'tool';
       if (hasResult) assert.match(JSON.stringify(body.messages.at(-1)), /Exchange Online/);
       else
@@ -153,6 +207,17 @@ test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to
         baseUrl: 'http://127.0.0.1:' + (model.address() as { port: number }).port + '/v1',
         modelId: 'docs',
       });
+      assert.equal(
+        (
+          await f.auth('/conversations/' + muted.id + '/messages', 'POST', {
+            requestId: randomUUID(),
+            text: 'MCP disabled',
+          })
+        ).statusCode,
+        202,
+      );
+      await waitUntil(() => !f.runner.active.size);
+      assert.equal(f.runner.snapshot(muted.id).messages.at(-1)?.text, 'No MCP tools.');
       const chat = f.store.createConversation(project.id);
       assert.equal(
         (

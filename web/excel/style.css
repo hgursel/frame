@@ -697,7 +697,7 @@ body,
   height: 60px;
   object-fit: cover;
 }
-.draft-images button {
+.draft-images button:not(.picture-button) {
   position: absolute;
   right: -4px;
   top: -4px;

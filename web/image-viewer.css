@@ -1,0 +1,85 @@
+.chat-images .picture-button {
+  width: fit-content;
+  align-self: flex-start;
+  max-width: min(260px, 100%);
+  background: transparent;
+  cursor: zoom-in;
+  display: block;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+}
+.panel-image {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 0;
+}
+.image-viewer {
+  border: 0;
+  background: transparent;
+  color: white;
+  padding: 0;
+  width: 96vw;
+  height: 96dvh;
+  max-width: 96vw;
+  max-height: 96dvh;
+  overflow: hidden;
+}
+.image-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.image-viewer::backdrop {
+  background: #080a0deb;
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 0 10px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.viewer-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: auto;
+}
+.viewer-bar button,
+.viewer-bar a {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  background: #ffffff14;
+}
+.viewer-bar :is(button, a):hover {
+  background: #ffffff30;
+}
+.viewer-stage {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  overflow: auto;
+}
+.viewer-stage img {
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.viewer-stage.zoomed img {
+  max-width: none;
+  max-height: none;
+  width: auto;
+  min-width: 160%;
+  flex: none;
+  cursor: zoom-out;
+}

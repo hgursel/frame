@@ -169,6 +169,19 @@ try {
   await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
   await page.getByRole('button', { name: 'Email review', exact: true }).click();
   await expect(card.locator('summary')).toContainText('Accepted by SMTP');
+  await page.getByLabel('Message Frame').fill('Continue after email.');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect(page.locator('.message.user').last()).toContainText('Continue after email.');
+  await expect(page.getByRole('button', { name: 'Stop generation' })).toHaveCount(0, {
+    timeout: 25000,
+  });
+  await expect(page.locator('.email-drafts + .message.user')).toContainText(
+    'Continue after email.',
+  );
+  await expect(card).not.toHaveAttribute('open', '');
+  await card.locator('summary').click();
+  await expect(card.locator('.email-body')).toContainText('$84');
+  await card.locator('summary').click();
   const duplicate = await page.evaluate(
     async ({ chat, id }) => {
       const r = await fetch(`/api/conversations/${chat}/emails/${id}/send`, {

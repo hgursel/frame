@@ -1,8 +1,10 @@
-import { McpSettings, ProjectMcp } from './Mcp.js';
+import { Icon } from './Icon.js';
+import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './ChatLayout.js';
+import { McpSettings, ProjectMcp, ChatMcp, type ChatServer } from './Mcp.js';
 import { BrowserControls, BrowserSettings } from './Browser.js';
 import { UserSettings, useAppearance } from './UserSettings.js';
 import { ScheduledPanel, ScheduleCards, ScheduledSettings } from './Scheduled.js';
-import { EmailDrafts, EmailSettings } from './Email.js';
+import { EmailSettings } from './Email.js';
 import { AccountGate, UsersSettings, useUser } from './Accounts.js';
 import { QuestionCard } from './QuestionCard.js';
 import { ExcelSettings } from './ExcelSettings.js';
@@ -40,6 +42,7 @@ import './chat.css';
 import './refinements.css';
 import './activity.css';
 import './settings.css';
+import './refresh.css';
 
 function Logo() {
   return (
@@ -180,6 +183,11 @@ function Workspace() {
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 760);
   const [theme, setTheme] = useAppearance();
   const [chatSearch, setChatSearch] = useState('');
+  const [archive, setArchive] = useState(false);
+  const [rename, setRename] = useState<Conversation>();
+  const wideKey = `frame-wide-${user?.id}`;
+  const [wide, setWide] = useState(() => localStorage.getItem(wideKey) === 'true');
+  const jumpDismissed = useRef(false);
   const scrollArea = useRef<HTMLElement>(null);
   const pinned = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -187,7 +195,13 @@ function Workspace() {
   const [compacting, setCompacting] = useState(false);
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSidebarOpen(false);
+      if (
+        event.key === 'Escape' &&
+        window.innerWidth <= 760 &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open]')
+      )
+        setSidebarOpen(false);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
@@ -265,6 +279,9 @@ function Workspace() {
     setSnapshot(value);
   };
   const [draft, setDraft] = useState('');
+  const composer = useComposerHeight(draft, page === 'chat');
+  const [editing, setEditing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [lastSubmitted, setLastSubmitted] = useState<{
     chatId: string;
     text: string;
@@ -323,9 +340,91 @@ function Workspace() {
     setDraft,
     isIncognito ? 'Skills are unavailable in incognito chats.' : undefined,
   );
+  const [servers, setServers] = useState<ChatServer[]>([]);
+  const [newSelection, setNewSelection] = useState<string[] | null>(null);
+  const [savingMcp, setSavingMcp] = useState(false);
+  const activeChat = chats.find((c) => c.id === chatId);
+  const selection = chatId ? activeChat?.mcpServers : newSelection;
+  const chatList = chats
+    .filter(
+      (c) =>
+        c.projectId === projectId &&
+        !!c.archived === archive &&
+        c.title.toLowerCase().includes(chatSearch.toLowerCase()),
+    )
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  useEffect(() => {
+    setArchive(false);
+    setChatSearch('');
+  }, [projectId]);
+  useEffect(() => {
+    setNewSelection(null);
+    if (editing) {
+      setEditing(false);
+      setDraft('');
+    }
+  }, [projectId, chatId]);
+  useEffect(() => {
+    let live = true;
+    setServers([]);
+    if (projectId && page === 'chat' && !isIncognito && settings?.supportsTools !== false) {
+      void api<ChatServer[]>(`/projects/${projectId}/mcp`)
+        .then((rows) => {
+          if (live) setServers(rows.filter((s) => s.enabled));
+        })
+        .catch((e) => {
+          if (live) setError(e.message);
+        });
+    }
+    return () => {
+      live = false;
+    };
+  }, [projectId, page, isIncognito, settings?.supportsTools]);
+  async function updateChat(id: string, patch: Partial<Conversation>) {
+    const chat = await api<Conversation>(`/conversations/${id}`, 'PATCH', patch);
+    setChats((list) => list.map((c) => (c.id === id ? chat : c)));
+  }
+  async function changeMcp(ids: string[] | null) {
+    if (!chatId) {
+      setNewSelection(ids);
+      return;
+    }
+    setSavingMcp(true);
+    try {
+      await updateChat(chatId, { mcpServers: ids });
+    } catch (e) {
+      if (currentChat.current === chatId) setError((e as Error).message);
+    } finally {
+      setSavingMcp(false);
+    }
+  }
+  async function editMessage(message: ChatSnapshot['messages'][number]) {
+    if (
+      (draft || attached.length || chatImages.images.length) &&
+      !window.confirm('Replace your unsent draft with this message?')
+    )
+      return;
+    setRestoring(true);
+    try {
+      const pictures = await editPictures(chatId, message);
+      if (currentChat.current !== chatId) return;
+      setDraft(message.text);
+      setAttached((message.attachments || []).map((a) => a.id));
+      chatImages.setImages(pictures);
+      setError('');
+      setEditing(true);
+      composer.current?.focus();
+    } catch (e) {
+      if (currentChat.current === chatId) setError((e as Error).message);
+    } finally {
+      setRestoring(false);
+    }
+  }
   const canChangePrivacy =
     !!projectId &&
     !switchingPrivacy &&
+    !restoring &&
+    !savingMcp &&
     !sending &&
     !pending &&
     !uploading &&
@@ -334,6 +433,7 @@ function Workspace() {
       (loadedChatId === chatId && !snapshot.messages.length && snapshot.status === 'Ready'));
   useEffect(() => {
     pinned.current = true;
+    jumpDismissed.current = false;
     setShowJump(false);
   }, [chatId]);
   useEffect(() => {
@@ -495,12 +595,15 @@ function Workspace() {
     const chat = await api<Conversation>('/conversations', 'POST', {
       projectId,
       incognito: temporary,
+      mcpServers: temporary ? null : newSelection,
     });
     if (!temporary) setChats((prev) => [chat, ...prev]);
     if (currentProject.current !== projectId || currentChat.current !== selectedChat) {
       if (temporary) await api(`/conversations/${chat.id}/end`, 'POST', {});
       return;
     }
+    setArchive(false);
+    setChatSearch('');
     setIncognitoId(temporary ? chat.id : '');
     setChatId(chat.id);
     currentChat.current = chat.id;
@@ -509,6 +612,8 @@ function Workspace() {
   };
   const submit = async () => {
     if (
+      savingMcp ||
+      restoring ||
       (!draft.trim() && !chatImages.images.length && !attached.length && !pending) ||
       sending ||
       uploading ||
@@ -537,6 +642,8 @@ function Workspace() {
       });
       if (currentChat.current === id) {
         pinned.current = true;
+        jumpDismissed.current = false;
+        setEditing(false);
         setShowJump(false);
       }
       setLastSubmitted(request);
@@ -619,7 +726,16 @@ function Workspace() {
     }
   };
   return (
-    <div className={`workspace ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
+    <div
+      className={`workspace ${wide ? 'wide-reading' : ''} ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}
+    >
+      {rename && (
+        <RenameChat
+          chat={rename}
+          close={() => setRename(undefined)}
+          save={(title) => updateChat(rename.id, { title })}
+        />
+      )}
       {sidebarOpen && (
         <button
           className="sidebar-scrim"
@@ -635,6 +751,7 @@ function Workspace() {
             setSidebarOpen(false);
         }}
       >
+        <SidebarResize storageKey={`frame-sidebar-${user?.id}`} />
         <button
           className="frame-home"
           aria-label="Frame home"
@@ -658,7 +775,7 @@ function Workspace() {
           <Logo />
         </button>
         <div className="nav-heading">
-          PROJECTS
+          Projects
           <button
             title="Create project"
             aria-label="Create project"
@@ -667,7 +784,7 @@ function Workspace() {
               setPage('project');
             }}
           >
-            +
+            <Icon name="plus" size={18} />
           </button>
         </div>
         <nav className="project-list" aria-label="Projects">
@@ -682,8 +799,8 @@ function Workspace() {
                   setPending(undefined);
                 }}
               >
-                <span className="folder">▱</span>
-                {p.name}
+                <Icon name="folder" />
+                <span>{p.name}</span>
               </button>
               <SidebarMenu label={`Project menu: ${p.name}`}>
                 <button
@@ -714,7 +831,21 @@ function Workspace() {
           ))}
         </nav>
         <div className="nav-heading">
-          CONVERSATIONS
+          {archive ? 'Archived' : 'Conversations'}
+          <button
+            type="button"
+            className="archive-filter"
+            title={archive ? 'Show conversations' : 'Show archived conversations'}
+            aria-label={archive ? 'Show conversations' : 'Show archived conversations'}
+            aria-pressed={archive}
+            onClick={(e) => {
+              e.stopPropagation();
+              setArchive(!archive);
+              setChatSearch('');
+            }}
+          >
+            <Icon name="archive" size={16} />
+          </button>
           <button
             title="New conversation"
             aria-label="New conversation"
@@ -723,7 +854,7 @@ function Workspace() {
               void newChat().catch((e) => setError(e.message));
             }}
           >
-            +
+            <Icon name="plus" size={18} />
           </button>
         </div>
         <input
@@ -734,36 +865,58 @@ function Workspace() {
           onChange={(e) => setChatSearch(e.target.value)}
         />
         <nav className="chat-list" aria-label="Conversations">
-          {chats
-            .filter(
-              (c) =>
-                c.projectId === projectId &&
-                c.title.toLowerCase().includes(chatSearch.toLowerCase()),
-            )
-            .map((c) => (
-              <div className="sidebar-row" key={c.id}>
-                <button
-                  className={chatId === c.id ? 'selected' : ''}
-                  onClick={() => {
-                    setChatId(c.id);
-                    setPage('chat');
-                    setPending(undefined);
-                  }}
-                >
-                  {c.title}
+          {chatList.map((c) => (
+            <div className="sidebar-row" key={c.id}>
+              <button
+                className={chatId === c.id ? 'selected' : ''}
+                onClick={() => {
+                  setChatId(c.id);
+                  setPage('chat');
+                  setPending(undefined);
+                }}
+              >
+                {c.pinned && <Icon name="pin" size={15} />}
+                <span title={c.title}>{c.title}</span>
+              </button>
+              <SidebarMenu label={`Conversation menu: ${c.title}`}>
+                <button onClick={() => setRename(c)}>
+                  <Icon name="edit" /> Rename
                 </button>
-                <SidebarMenu label={`Conversation menu: ${c.title}`}>
-                  <button
-                    className="danger"
-                    onClick={() => void remove('conversations', c.id, c.title)}
-                  >
-                    Delete conversation
-                  </button>
-                </SidebarMenu>
-              </div>
-            ))}
-          {!chats.some((c) => c.projectId === projectId) && (
-            <p className="muted small">Your conversations will appear here.</p>
+                <button
+                  onClick={() =>
+                    void updateChat(c.id, { pinned: !c.pinned }).catch((e) => setError(e.message))
+                  }
+                >
+                  <Icon name="pin" /> {c.pinned ? 'Unpin' : 'Pin'}
+                </button>
+                <button
+                  onClick={() =>
+                    void updateChat(c.id, { archived: !c.archived })
+                      .then(() => {
+                        if (currentChat.current === c.id) setArchive(!c.archived);
+                      })
+                      .catch((e) => setError(e.message))
+                  }
+                >
+                  <Icon name="archive" /> {c.archived ? 'Unarchive' : 'Archive'}
+                </button>
+                <button
+                  className="danger"
+                  onClick={() => void remove('conversations', c.id, c.title)}
+                >
+                  <Icon name="trash" /> Delete conversation
+                </button>
+              </SidebarMenu>
+            </div>
+          ))}
+          {!chatList.length && (
+            <p className="muted small">
+              {chatSearch
+                ? 'No matching conversations.'
+                : archive
+                  ? 'No archived conversations.'
+                  : 'Your conversations will appear here.'}
+            </p>
           )}
         </nav>
         <div className="sidebar-bottom">
@@ -776,14 +929,14 @@ function Workspace() {
             </div>
             <SidebarMenu label="Account menu" placement="above">
               <button onClick={() => setPage('scheduled')}>
-                <span aria-hidden="true">◷</span> Scheduled Tasks
+                <Icon name="clock" /> Scheduled Tasks
               </button>
               <button onClick={() => setPage('settings')}>
-                <span aria-hidden="true">⚙</span> Settings
+                <Icon name="settings" /> Settings
               </button>
               {user?.role === 'admin' && (
                 <button onClick={() => setPage('admin')}>
-                  <span aria-hidden="true">⚙</span> Admin
+                  <Icon name="settings" /> Admin
                 </button>
               )}
               <button
@@ -794,7 +947,7 @@ function Workspace() {
                   )
                 }
               >
-                <span aria-hidden="true">⇥</span> Sign Out
+                <Icon name="logout" /> Sign Out
               </button>
             </SidebarMenu>
           </div>
@@ -838,6 +991,18 @@ function Workspace() {
           )}
           {page === 'chat' && (
             <div className="chat-header-actions">
+              <button
+                className="wide-toggle"
+                title="Wide reading mode"
+                aria-label="Wide reading mode"
+                aria-pressed={wide}
+                onClick={() => {
+                  localStorage.setItem(wideKey, String(!wide));
+                  setWide(!wide);
+                }}
+              >
+                <Icon name={wide ? 'narrow' : 'wide'} size={19} />
+              </button>
               <button
                 className="incognito-toggle"
                 aria-label="Incognito chat"
@@ -885,7 +1050,7 @@ function Workspace() {
                 aria-expanded={panelOpen}
                 onClick={() => setPanelOpen((v) => !v)}
               >
-                Files
+                <Icon name="folder" /> Files
                 {artifacts.length + chatFiles.length
                   ? ` · ${artifacts.length + chatFiles.length}`
                   : ''}
@@ -935,7 +1100,8 @@ function Workspace() {
                 onScroll={() => {
                   const el = scrollArea.current!;
                   pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-                  setShowJump(!pinned.current);
+                  if (pinned.current) jumpDismissed.current = false;
+                  setShowJump(!pinned.current && !jumpDismissed.current);
                 }}
               >
                 <div className="conversation-inner">
@@ -983,6 +1149,17 @@ function Workspace() {
                     connected={connected}
                     stopping={stoppingChat === chatId}
                     onSave={setSaveIndex}
+                    showEmails
+                    onEdit={
+                      !snapshot.running &&
+                      !sending &&
+                      !pending &&
+                      !uploading &&
+                      !restoring &&
+                      loadedChatId === chatId
+                        ? editMessage
+                        : undefined
+                    }
                     canSave={!incognitoId || incognitoId !== chatId}
                   />
                   {snapshot.sqlApproval && (
@@ -1001,7 +1178,6 @@ function Workspace() {
                         .catch((e) => setError(e.message));
                     }}
                   />
-                  <EmailDrafts chatId={chatId} drafts={snapshot.emails || []} />
                   {snapshot.question && (
                     <QuestionCard
                       key={snapshot.question.id}
@@ -1036,19 +1212,29 @@ function Workspace() {
                   <BrowserControls chatId={chatId} running={snapshot.running} />
                 )}
                 {showJump && (
-                  <button
-                    className="jump-latest"
-                    onClick={() => {
-                      pinned.current = true;
-                      setShowJump(false);
-                      scrollArea.current?.scrollTo({
-                        top: scrollArea.current.scrollHeight,
-                        behavior: 'instant',
-                      });
-                    }}
-                  >
-                    ↓ Latest message
-                  </button>
+                  <div className="jump-latest">
+                    <button
+                      onClick={() => {
+                        pinned.current = true;
+                        setShowJump(false);
+                        scrollArea.current?.scrollTo({
+                          top: scrollArea.current.scrollHeight,
+                          behavior: 'instant',
+                        });
+                      }}
+                    >
+                      <Icon name="down" size={15} /> Latest message
+                    </button>
+                    <button
+                      aria-label="Dismiss latest message"
+                      onClick={() => {
+                        jumpDismissed.current = true;
+                        setShowJump(false);
+                      }}
+                    >
+                      <Icon name="close" size={15} />
+                    </button>
+                  </div>
                 )}
                 {error && (
                   <p className="error" role="alert">
@@ -1063,6 +1249,24 @@ function Workspace() {
                     void submit();
                   }}
                 >
+                  {editing && (
+                    <div className="edit-note">
+                      Editing a copy · Send as a new message
+                      <button
+                        type="button"
+                        aria-label="Cancel editing"
+                        disabled={sending || !!pending}
+                        onClick={() => {
+                          setEditing(false);
+                          setDraft('');
+                          setAttached([]);
+                          chatImages.setImages([]);
+                        }}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                  )}
                   {!!(pending?.images || chatImages.images).length && (
                     <ImagePreviews
                       images={pending?.images || chatImages.images}
@@ -1092,6 +1296,9 @@ function Workspace() {
                     </div>
                   )}
                   <textarea
+                    ref={composer}
+                    rows={1}
+                    readOnly={restoring}
                     aria-label="Message Frame"
                     placeholder="Ask Frame anything about your work…"
                     value={draft}
@@ -1176,7 +1383,32 @@ function Workspace() {
                           setUploading(false);
                         }
                       }}
-                    />
+                    >
+                      {!isIncognito && (
+                        <ChatMcp
+                          servers={servers}
+                          selection={selection}
+                          disabled={
+                            savingMcp ||
+                            sending ||
+                            !!pending ||
+                            snapshot.running ||
+                            uploading ||
+                            switchingPrivacy ||
+                            restoring
+                          }
+                          change={changeMcp}
+                        />
+                      )}
+                    </AttachmentPicker>
+                    {!isIncognito && !!servers.length && (
+                      <span className="mcp-count" title="Change servers in the + menu">
+                        <Icon name="plug" size={14} /> MCP ·{' '}
+                        {selection
+                          ? servers.filter((s) => selection.includes(s.id)).length || 'Off'
+                          : servers.length}
+                      </span>
+                    )}
                     {snapshot.running ? (
                       <button
                         type="button"
@@ -1195,6 +1427,8 @@ function Workspace() {
                         className="send"
                         disabled={
                           sending ||
+                          savingMcp ||
+                          restoring ||
                           uploading ||
                           switchingPrivacy ||
                           (!draft.trim() &&
@@ -1206,7 +1440,7 @@ function Workspace() {
                         }
                         aria-label="Send message"
                       >
-                        {sending ? '…' : '↑'}
+                        {sending ? '…' : <Icon name="up" size={20} />}
                       </button>
                     )}
                   </div>

@@ -68,6 +68,18 @@ export class Store {
       )
     )
       this.db.exec('ALTER TABLE conversations ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0');
+    for (const [name, type] of Object.entries({
+      pinned: 'INTEGER NOT NULL DEFAULT 0',
+      archived: 'INTEGER NOT NULL DEFAULT 0',
+      mcpServers: 'TEXT',
+    })) {
+      if (
+        !this.db
+          .prepare("SELECT name FROM pragma_table_info('conversations') WHERE name=?")
+          .get(name)
+      )
+        this.db.exec(`ALTER TABLE conversations ADD COLUMN ${name} ${type}`);
+    }
     this.db.exec(`CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','user')),
@@ -274,14 +286,39 @@ export class Store {
   projectPath(id: string) {
     return path.join(this.root, 'projects', id);
   }
+  private readConversation(row: Record<string, unknown>): Conversation {
+    return {
+      ...row,
+      pinned: !!row.pinned,
+      archived: !!row.archived,
+      mcpServers: row.mcpServers ? JSON.parse(String(row.mcpServers)) : null,
+    } as Conversation;
+  }
   conversations(): Conversation[] {
     return this.db
       .prepare('SELECT * FROM conversations ORDER BY createdAt DESC')
-      .all() as unknown as Conversation[];
+      .all()
+      .map((row) => this.readConversation(row));
   }
   conversation(id: string) {
-    return this.db.prepare('SELECT * FROM conversations WHERE id=?').get(id) as unknown as
-      Conversation | undefined;
+    const row = this.db.prepare('SELECT * FROM conversations WHERE id=?').get(id);
+    return row && this.readConversation(row);
+  }
+  updateConversation(
+    id: string,
+    patch: Partial<Pick<Conversation, 'pinned' | 'archived' | 'title' | 'mcpServers'>>,
+  ) {
+    const chat = { ...this.conversation(id)!, ...patch };
+    this.db
+      .prepare('UPDATE conversations SET title=?, pinned=?, archived=?, mcpServers=? WHERE id=?')
+      .run(
+        chat.title,
+        Number(chat.pinned),
+        Number(chat.archived),
+        chat.mcpServers ? JSON.stringify(chat.mcpServers) : null,
+        id,
+      );
+    return chat;
   }
   createConversation(projectId: string, incognito = false) {
     const conversation: Conversation = {

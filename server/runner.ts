@@ -334,7 +334,13 @@ export class Runner extends EventEmitter {
       this.store.setMeta(`memory:${id}`, JSON.stringify(active.snapshot.memory));
     const mcp =
       this.mcp && !conversation.incognito && !excel && settings.supportsTools !== false
-        ? new McpRun(this.mcp, project.id, !!scheduledTask, active.pluginAbort.signal)
+        ? new McpRun(
+            this.mcp,
+            project.id,
+            !!scheduledTask,
+            active.pluginAbort.signal,
+            conversation.mcpServers,
+          )
         : undefined;
     this.active.set(id, active);
     let completed = false;
