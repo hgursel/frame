@@ -66,7 +66,7 @@ export class SchemaNotes {
       store.db.exec("UPDATE mssql_pages SET state='retired' WHERE kind IN ('codes','recipe')");
       store.setMeta('sql-knowledge-structural-v1', '1');
     }
-    schema.afterImport = (projectId) => this.reindex(projectId);
+    schema.afterImport = (projectId, reused) => this.reindex(projectId, reused);
   }
   status(projectId: string): NotesStatus {
     const job = this.jobs.get(projectId);
@@ -115,11 +115,34 @@ export class SchemaNotes {
     );
   }
   pages(projectId: string, kind?: string) {
-    return this.store.db
+    const generated = this.store.db
       .prepare(
         `SELECT id,kind,title,body,at,modelId,state FROM mssql_pages WHERE projectId=? AND state<>'retired'${kind ? ' AND kind=?' : ''} ORDER BY kind,title`,
       )
       .all(...(kind ? [projectId, kind] : [projectId])) as any[];
+    if (kind && kind !== 'glossary') return generated;
+    const manual = this.store.db
+      .prepare(
+        "SELECT name,description,mssql_business.at FROM mssql_business JOIN mssql_schema_state USING(projectId,source) WHERE projectId=? AND objectId='' ORDER BY name",
+      )
+      .all(projectId)
+      .map((r) => ({
+        id: createHash('sha256')
+          .update('human:' + projectId + ':' + r.name)
+          .digest('hex'),
+        title: String(r.name),
+        body: String(r.description),
+        at: r.at,
+        kind: 'glossary',
+        state: 'accepted',
+        human: true,
+        modelId: 'editor',
+      }));
+    const titles = new Set(manual.map((r) => r.title.toLowerCase()));
+    return [
+      ...manual,
+      ...generated.filter((p) => p.kind !== 'glossary' || !titles.has(p.title.toLowerCase())),
+    ];
   }
   /** Rank generated interpretations and curated methods together; unmatched query words are allowed. */
   search(
@@ -133,6 +156,7 @@ export class SchemaNotes {
       name: p.title,
       text: p.body,
       revision: p.at,
+      verified: !!p.human,
     }));
     if (kind === 'any' || kind === 'recipe')
       for (const m of this.methodCatalog?.(methodProject) || [])
@@ -233,7 +257,7 @@ export class SchemaNotes {
   indexAliases(projectId: string, id: string, note: SchemaNote) {
     this.schema.applyTerms(projectId, id, aliasTerms(note));
   }
-  reindex(projectId: string) {
+  reindex(projectId: string, reused?: Set<string>) {
     const objects = this.schema.facts(projectId);
     const hash = createHash('sha256')
       .update(
@@ -254,6 +278,7 @@ export class SchemaNotes {
       .prepare('INSERT OR REPLACE INTO mssql_notes_catalog VALUES (?,?)')
       .run(projectId, hash);
     for (const object of objects) {
+      if (reused?.has(object.id)) continue;
       const note = this.note(projectId, object.database, object.schema, object.name);
       this.schema.applyTerms(
         projectId,

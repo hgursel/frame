@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { zipSync, strToU8 } from 'fflate';
 import type { Runner } from '../../runner.js';
+import { objectId, businessEdit, benchmark } from './intelligence.js';
+import { columnNames } from './notes.js';
 import { fail, identifier } from './policy.js';
 import type { MssqlPlugin } from './service.js';
 export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runner) {
@@ -13,10 +15,15 @@ export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runn
   const idle = (id?: string) => {
     if (
       id
-        ? runner.projectBusy(id) || plugin.schema.jobs.has(id) || plugin.notes.jobs.has(id)
+        ? runner.projectBusy(id) ||
+          plugin.schema.jobs.has(id) ||
+          plugin.notes.jobs.has(id) ||
+          plugin.intelligence.running.has(id)
         : runner.active.size ||
           plugin.schema.jobs.size ||
           plugin.notes.jobs.size ||
+          plugin.intelligence.running.size ||
+          plugin.publication.checking ||
           plugin.controllers.size
     )
       throw fail(
@@ -26,13 +33,45 @@ export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runn
   };
   const publication = '/api/plugins/mssql/publication';
   app.get(publication, (r) => plugin.publication.admin(r.user.id, plugin.settings()));
+  app.post(publication + '/preview', (r) => {
+    const { projectId } = z.object({ projectId: z.uuid() }).parse(r.body);
+    if (!plugin.store.ownsProject(r.user.id, projectId)) throw fail('Project not found', 404);
+    idle(projectId);
+    return plugin.publication.preview(plugin.requireProject(projectId), projectId);
+  });
+  app.post(publication + '/restore', (r) => {
+    const v = z.object({ version: z.uuid().nullable(), restore: z.uuid() }).parse(r.body);
+    idle();
+    plugin.publication.restore(plugin.settings(), v.version, v.restore);
+    return plugin.publication.admin(r.user.id, plugin.settings());
+  });
+  app.put(publication + '/schedule', (r) => {
+    const { hours } = z
+      .object({ hours: z.union([z.literal(0), z.literal(6), z.literal(24), z.literal(168)]) })
+      .parse(r.body);
+    if (plugin.publication.checking) throw fail('Wait for the current check.', 409);
+    plugin.publication.schedule(hours);
+    return plugin.publication.admin(r.user.id, plugin.settings());
+  });
+  app.post(publication + '/check', (r) => {
+    const s = plugin.settings();
+    if (!plugin.publication.current(s)) throw fail('Publish a snapshot first.', 409);
+    void plugin.publication.tick(s, true).catch(() => {});
+    return plugin.publication.admin(r.user.id, s);
+  });
   app.post(publication, (r) => {
-    const { projectId, version } = z
-      .object({ projectId: z.uuid(), version: z.uuid().nullable() })
+    const { projectId, version, revision } = z
+      .object({
+        projectId: z.uuid(),
+        version: z.uuid().nullable(),
+        revision: z.string().optional(),
+      })
       .parse(r.body);
     if (!plugin.store.ownsProject(r.user.id, projectId)) throw fail('Project not found', 404);
     idle();
     const settings = plugin.requireProject(projectId);
+    if (revision && plugin.publication.preview(settings, projectId).revision !== revision)
+      throw fail('Source changed. Preview the latest differences first.', 409);
     plugin.publication.replace(settings, version, projectId);
     return plugin.publication.admin(r.user.id, settings);
   });
@@ -61,6 +100,57 @@ export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runn
     if (plugin.catalogId(id, plugin.requireProject(id)) !== id)
       throw fail('Shared SQL knowledge is read-only. Switch to project knowledge to edit.', 409);
   };
+  const scope = (id: string) => {
+    const settings = plugin.requireProject(project(id)),
+      source = plugin.catalogId(id, settings);
+    plugin.schema.ensureSource(source, settings);
+    return { settings, source };
+  };
+  const root = '/api/projects/:id/mssql/';
+  app.get<Scope>(root + 'insights', (r) => {
+    const id = r.params.id,
+      { settings, source } = scope(id);
+    const manual = plugin.intelligence.definitions(source, '');
+    return {
+      generation: plugin.schema.generation(source),
+      databases: settings.databases,
+      manual,
+      glossary: plugin.notes
+        .pages(source, 'glossary')
+        .map((p) => ({ name: p.title, description: p.body })),
+      coverage: plugin.intelligence.coverage(source),
+      lastRefresh: JSON.parse(plugin.store.meta('sql-refresh:' + source) || 'null'),
+    };
+  });
+  app.put<Scope>(root + 'business', (r) => {
+    const id = project(r.params.id);
+    idle(id);
+    writable(id);
+    return plugin.intelligence.edit(id, businessEdit.parse(r.body));
+  });
+  app.get<Scope>(root + 'joins', (r) => {
+    const { source } = scope(r.params.id);
+    const { from, to } = z.object({ from: objectId, to: objectId.optional() }).parse(r.query);
+    return plugin.intelligence.relationships(source, from, to);
+  });
+  app.get<Scope>(root + 'benchmarks', (r) => {
+    scope(r.params.id);
+    return plugin.intelligence.list(r.params.id);
+  });
+  app.post<Scope>(root + 'benchmarks', (r) => {
+    scope(r.params.id);
+    return plugin.intelligence.save(r.params.id, benchmark.parse(r.body));
+  });
+  app.delete<Scope>(root + 'benchmarks', (r) => {
+    scope(r.params.id);
+    idle(r.params.id);
+    return plugin.intelligence.remove(r.params.id, z.object({ id: z.uuid() }).parse(r.body).id);
+  });
+  app.post<Scope>(root + 'benchmarks/run', (r) => {
+    scope(r.params.id);
+    idle(r.params.id);
+    return plugin.intelligence.run(r.params.id, z.object({ id: z.uuid() }).parse(r.body).id);
+  });
   app.get('/api/plugins/mssql', () => plugin.publicSettings());
   app.put('/api/plugins/mssql', async (r) => {
     idle();
@@ -78,7 +168,15 @@ export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runn
     idle(id);
     const s = plugin.requireProject(id);
     writable(id);
-    return reply.code(202).send(plugin.schema.start(id, s));
+    return reply
+      .code(202)
+      .send(
+        plugin.schema.start(
+          id,
+          s,
+          z.object({ incremental: z.boolean().default(false) }).parse(r.body || {}).incremental,
+        ),
+      );
   });
   app.post<{ Params: { id: string } }>('/api/projects/:id/mssql/schema/cancel', async (r) => {
     plugin.schema.cancel(project(r.params.id));
@@ -121,6 +219,9 @@ export function mssqlApi(app: FastifyInstance, plugin: MssqlPlugin, runner: Runn
       );
       return {
         ...doc,
+        columns: columnNames(doc.text),
+        business: plugin.intelligence.definitions(source, doc.id),
+        generation: plugin.schema.generation(source),
         text: doc.text + plugin.notesSection(source, doc),
         noteVersion: source === id && plugin.notes.version(id, doc.database, doc.schema, doc.name),
       };

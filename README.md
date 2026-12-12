@@ -42,6 +42,7 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 
 - **Start from a template.** Choose **+ → Prompt templates** for policy research, document comparisons, SQL analysis, scheduled reports or IT operations. Edit the draft before sending.
 - **Search conversation titles.** Start typing in the sidebar and select **Search all my projects** to include your other projects. The archive filter still applies.
+- **Check workspace health.** The admin dashboard shows seven days of saved activity, model load, shared SQL coverage and schema alerts. New installations start on Model until a model is configured.
 - **Monitor local performance.** Open **Admin → Diagnostics** for queue depth, latency, context usage, throughput and tool counts. [Measurement details](docs/MULTIUSER.md#local-diagnostics)
 
 - **Answer focused questions.** Frame can ask up to four questions with choices and custom answers, then continue from your response.
@@ -72,6 +73,8 @@ The built-in **MSSQL plugin** lets you work with SQL Server through conversation
 - Run supported reads through one shared read-only login. Writes, schema changes, and stored procedures are disabled for everyone.
 - Initialize searchable schema knowledge so models can find table structures and relationships without rediscovering the database each time.
 - Optionally generate per-object notes and business vocabulary, processing large catalogs one object at a time.
+- Explore declared JOIN paths, update changed schema objects and curate terms and column descriptions. Save private benchmark questions to compare model SQL with reference SELECT statements without executing them.
+- Schedule optional metadata checks, review snapshot differences and restore up to three previous publications.
 - Publish an existing catalog once in **Admin → Plugins → MSSQL**. New MSSQL-enabled projects can search the read-only snapshot without repeating setup jobs.
 - Expand a query result to inspect its table and download returned rows as CSV, without filling the conversation with automatic export files.
 

@@ -18,7 +18,7 @@ An administrator who already ran initialization and knowledge generation can reu
 - The workspace keeps one independent, read-only copy. Every account, including future users and admins, can use it in an MSSQL-enabled project on this connection. Projects without a catalog use the snapshot by default. No SQL metadata request or model job runs when publishing or switching.
 - A project with its own catalog keeps it. Select **Use shared catalog** under **Project settings → Plugins** to switch. Choose **Use project catalog** to return to it or build a separate one. A saved choice takes precedence over the default.
 - Review the source before publishing. The snapshot contains visible schema details and descriptions, current reviewed and unreviewed object notes, subject areas and glossary entries. It excludes obsolete objects, stale or rejected notes, aliases learned from failed searches, private methods, queries, results, and credentials. Users can export published knowledge. Only publish material suitable for everyone with MSSQL access.
-- Refresh or generate in the original project, then select **Republish snapshot** to distribute the changes. Editing or deleting the original project leaves the publication intact. **Withdraw snapshot** returns projects to local knowledge if available. Withdrawal cannot recall earlier exports or messages.
+- Refresh or generate in the original project, then select **Preview changes** and **Republish snapshot** to distribute the changes. Editing or deleting the original project leaves the publication intact. **Withdraw snapshot** returns projects to local knowledge if available. Withdrawal cannot recall earlier exports or messages.
 - Changing the server, port, read username, or selected databases clears the publication. After changing permissions for the same SQL identity, withdraw the snapshot and refresh the source before republishing. A snapshot never grants additional SQL permissions.
 
 Generated database knowledge is written by a local model and may be wrong. It is reference data for the model and for you, never an instruction, and never a replacement for the catalog facts it sits beneath.
@@ -26,6 +26,38 @@ Generated database knowledge is written by a local model and may be wrong. It is
 Passwords are never returned by the settings API or supplied to the model worker. Blank password fields preserve saved secrets; explicit removal clears them. Server-side credentials live in owner-only `data/mssql.json`. Protect the data directory and backups. Isolated shell/Python tools do not receive the stored SQL credential. Their network access is unrestricted; database permissions still matter for any independently supplied credentials.
 
 TLS encryption is enabled. Certificate verification is on by default. Configure the server certificate and host trust chain; where needed, set Node's `NODE_EXTRA_CA_CERTS` to a trusted CA PEM file before starting Frame. The explicit **Trust server certificate without validation** setting is available for development installations with self-signed certificates.
+
+## Maintain shared SQL knowledge
+
+In **Admin → Plugins → MSSQL**, open **Shared SQL knowledge**.
+
+1. **Check now** compares the published snapshot to visible SQL Server metadata. **Check interval** is off by default. Choose every six hours, daily or weekly to enable automatic checks. Checks run on the Frame server and defer during active chat, import or generation work. The next interval starts when a check finishes. A missed interval runs once when Frame is available.
+2. Check the latest status in the admin dashboard or in MSSQL settings. Changes and failures appear in Frame. No email is sent. A check never regenerates notes or publishes a snapshot. A missing object may reflect a permission change. Investigate before refreshing.
+3. In the source project, open **Project settings → Plugins → SQL schema knowledge**. Use **Refresh changed objects**. Run **Update generated knowledge** to explain changed objects. Review the new notes and business definitions.
+4. Return to the admin publication panel and select **Preview changes**. Review counts and up to 20 example names per category. The comparison includes objects, notes, column guidance, glossary entries and subject areas. The interface requires this preview before republishing. If the source or the published version changes, refresh the preview. Confirm **Republish snapshot** when ready.
+5. **Publication history** retains up to three prior versions, including withdrawn versions, with timestamps and identifiers. **Restore snapshot** makes that saved copy active across shared projects. The outgoing snapshot enters history. Restoring does not run a model or read SQL Server. Verify that the historical schema is still appropriate for the current permissions before restoring it. Budget disk space for up to four copies plus the source and temporary preview data.
+
+Changing the connection identity clears the publication, history, check schedule and notification. Human definitions and private benchmark questions stay scoped to their project and connection identity. They become available again after switching back and refreshing the original catalog.
+
+### Incremental refresh and relationships
+
+Frame checks a structural fingerprint for each visible object in pages of 100. SQL Server computes these fingerprints from catalog metadata, including extended properties, indexes and relationships. Only new or changed objects transfer full details on incremental refresh. Unchanged rows retain their original timestamps and indexes. A failed import keeps the previous catalog. Removed objects are marked obsolete and excluded from publication and JOIN recommendations. Row-count fluctuations alone do not cause refreshes. Use a full refresh to update approximate counts.
+
+Catalogs created before fingerprints were available need one refresh to populate fingerprints and relationship details. The first incremental refresh reads all objects without fingerprints. Republish afterward. Until then, checks can report those objects as changed.
+
+Select an object, expand **Find a JOIN path** and choose a related table or search in that database. The model can request a path using the optional `joinTo` argument on `mssql_schema_read`. Frame follows declared foreign keys in either direction for up to four steps, keeps composite key pairs together and shows up to three candidate paths. It never runs a suggested join. Check business meaning, cardinality and duplicate rows. Missing keys may leave no path.
+
+### Quality and business definitions
+
+**Knowledge quality & glossary** shows the proportion of current objects with a matching reviewed or unreviewed note. It separates stale, missing, rejected and low-confidence interpretations. Coverage measures completeness. It cannot establish business accuracy. Use **Refresh coverage** after a job.
+
+Add or override glossary entries here. To document a particular column, open the object in **SQL schema knowledge → Edit column descriptions**. Removing an override reveals any generated definition again. Human guidance is separate from SQL Server descriptions. It survives note regeneration, appears in knowledge reads and exports, and is included when an administrator publishes that source. Never enter sensitive examples. Shared readers cannot edit the snapshot.
+
+### Private accuracy tests
+
+In **Project settings → Plugins → SQL accuracy tests**, select a database and save a question with a supported reference SELECT. Use synthetic literals. Each project can keep up to 50 tests per connection. Select **Run test** to ask the configured model for SQL using question-based retrieval from the selected catalog. The test does not use conversation history or agent tools. The reference query stays outside the model prompt. Neither SQL statement is executed.
+
+Frame compares the parsed T-SQL syntax trees after applying its read-only policy. A match indicates structural agreement. Equivalent rewrites may differ, and a match cannot verify actual data or the intended business result. Review both queries. The latest response, model, timestamp and catalog version stay with the question. Results from another catalog version are marked separately. Tests and results are excluded from publication.
 
 ## SQL permissions and review
 
@@ -58,7 +90,7 @@ Each generated page opens with a one-line summary, then renders columns, relatio
 
 The generated Markdown collection is stored in SQLite separately from ordinary uploaded documents; it does not consume the 100-document quota. Limits are 50,000 current objects, 128 MiB of generated current metadata, and 240,000 characters per object. A metadata page exceeding 16 MB fails the refresh. Previously known missing objects are retained as obsolete reference pages. Human-authored business notes stay separate and are never rewritten by initialization.
 
-The UI shows progress, cancellation, last refresh, search, object previews, and OKF export. A complete refresh atomically replaces the cache. Failure or cancellation keeps the previous cache available. Changing the server, read identity, or database selection requires initialization again. Changes made outside Frame require a manual refresh. Initialization can run only while the project has no active chat task.
+The UI shows progress, cancellation, last refresh, search, object previews, and OKF export. A complete refresh atomically replaces the cache. Failure or cancellation keeps the previous cache available. Changing the server, read identity, or database selection requires initialization again. Scheduled checks can detect external changes. Updating the catalog requires a manual refresh. Initialization can run only while the project has no active chat task.
 
 Search is ranked. Object names, split identifier parts, column names, and catalog descriptions are indexed in SQLite FTS5, scored with BM25, and then adjusted by a mechanical importance score derived from approximate row count, how many tables reference the object, whether it has a primary key, and whether it is a table. Text relevance dominates: a name match on a small table still outranks a column match on a large one. Importance only separates objects that match a query equally well, which is what happens when hundreds of tables share a column name. Identifiers are split on case and separator boundaries, so `CustomerOrders` matches `customer` and `LG_001_CLCARD` matches `clcard`, and terms match by prefix. Accents are folded on both the index and the query side, including Turkish dotless `ı`, so `aciklama` finds `açıklama` and the reverse. FTS5 operators typed into the search box are treated as literal words, never as query syntax. An empty query browses the most prominent objects first.
 

@@ -16,6 +16,7 @@ export const config: MssqlSettings = {
 export class FakeSql implements SqlDriver {
   calls: { login: string; command: SqlCommand }[] = [];
   count = 1105;
+  revision = new Map<number, string>();
   failMetadata = false;
   hold = false;
   async execute(
@@ -34,13 +35,18 @@ export class FakeSql implements SqlDriver {
       if (this.failMetadata) throw new Error('metadata unavailable');
       const after = Number(command.parameters![0]!.value);
       const rows = [];
-      for (let i = after + 1; i <= Math.min(after + 100, this.count); i++)
+      for (let i = after + 1; i <= Math.min(after + 100, this.count); i++) {
+        if (
+          command.parameters!.length > 1 &&
+          !command.parameters!.slice(1).some((p) => p.value === i)
+        )
+          continue;
         rows.push([
           i,
           'dbo',
           `Table${i}`,
           'USER_TABLE',
-          `Business table ${i}`,
+          this.revision.get(i) ?? `Business table ${i}`,
           i * 10,
           i === 1 ? 1104 : 0,
           '[{"name":"id","dataType":"int","maxLength":4,"nullable":false,"identityColumn":true},{"name":"parentId","dataType":"int","maxLength":4,"nullable":true},{"name":"value","dataType":"nvarchar","maxLength":200,"nullable":true},{"name":"açıklama","dataType":"nvarchar","maxLength":400,"nullable":true,"description":"Şube açıklaması"}]',
@@ -50,7 +56,9 @@ export class FakeSql implements SqlDriver {
             ? '[{"name":"FK_parent","referencingSchema":"dbo","referencingTable":"Table2","referencingColumn":"parentId","columnName":"id"}]'
             : '[]',
           '[]',
+          this.revision.get(i) ?? 'rev' + i,
         ]);
+      }
       return {
         columns: [
           'objectId',
@@ -65,6 +73,7 @@ export class FakeSql implements SqlDriver {
           'relationshipsJson',
           'referencedByJson',
           'parametersJson',
+          'fingerprint',
         ],
         rows,
         affected: 0,
@@ -95,6 +104,8 @@ export class FakeGenerator implements Generator {
   ) {
     signal.throwIfAborted();
     this.calls.push(request.prompt);
+    if (request.system.startsWith('Produce one read-only T-SQL'))
+      return JSON.stringify({ sql: 'SELECT id FROM dbo.Table2' });
     if (this.fail) throw new Error('model unavailable');
     const wrap = (json: string) =>
       this.prose ? `Sure! Here you go:\n\`\`\`json\n${json}\n\`\`\`` : json;

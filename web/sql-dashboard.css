@@ -1,0 +1,208 @@
+.workspace-dashboard {
+  container-type: inline-size;
+  max-width: 1080px;
+  padding-bottom: 40px;
+}
+.workspace-dashboard small,
+.data-card small {
+  color: var(--subtle);
+  display: block;
+  font-size: 12px;
+}
+.workspace-dashboard h2,
+.workspace-dashboard h3,
+.sql-toolbox h3,
+.data-card h3 {
+  margin: 0 0 6px;
+}
+.workspace-dashboard .directory-head,
+.sql-publication .directory-head {
+  flex-wrap: wrap;
+}
+.metric-grid,
+.health-cards,
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric-grid > div,
+.data-card,
+.sql-alert {
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  border-radius: 16px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.metric-grid span {
+  font-weight: 520;
+  font-size: 13px;
+}
+.metric-grid strong {
+  display: block;
+  font-size: clamp(22px, 4cqw, 32px);
+  font-weight: 580;
+  letter-spacing: -0.04em;
+  margin: 12px 0 3px;
+  font-variant-numeric: tabular-nums;
+}
+.metric-grid > div:first-child,
+.sql-alert {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sql-alert {
+  margin-bottom: 16px;
+}
+.data-card {
+  margin-top: 14px;
+  font-size: 14px;
+}
+.data-card h3 {
+  font-size: 17px;
+}
+.data-card button {
+  margin-top: 12px;
+}
+.health-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.usage-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 100% 45px;
+}
+.usage-bars button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 5px;
+  background: none;
+  border: 0;
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  padding: 10px 0;
+  border-radius: 9px;
+  color: var(--subtle);
+}
+.usage-bars button:is(:hover, [aria-pressed='true']) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.usage-bars i {
+  width: min(70%, 44px);
+  background: var(--accent);
+  border-radius: 6px 6px 0 0;
+  opacity: 0.55;
+}
+.usage-bars button[aria-pressed='true'] i {
+  opacity: 1;
+}
+.usage-bars b {
+  font-size: 13px;
+}
+.diff-grid {
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  margin: 12px 0;
+  font-size: 13px;
+}
+.diff-grid details {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.diff-grid details div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.diff-grid summary,
+.sql-toolbox summary,
+.sql-tools summary {
+  font-weight: 550;
+  cursor: pointer;
+}
+.sql-toolbox {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  font-size: 14px;
+}
+.sql-tools label,
+.sql-publication label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.sql-tools :is(select, input, textarea),
+.sql-publication select,
+.sql-toolbox input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.sql-tools textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+.workspace-dashboard progress,
+.sql-knowledge progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.related-tables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 194px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.related-tables button {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.related-tables button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sql-knowledge pre {
+  background: var(--panel);
+  font-size: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sql-knowledge :is(.directory-head, .button-row) {
+  flex-wrap: wrap;
+}
+@container (max-width:690px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .health-cards {
+    grid-template-columns: 1fr;
+  }
+  .data-card,
+  .metric-grid > div {
+    padding: 12px;
+  }
+  .usage-bars {
+    gap: 3px;
+  }
+}

@@ -1,3 +1,4 @@
+import { ObjectTools, Workbench } from './SqlWorkbench.js';
 import { CatalogChoice, PublishSql } from './SqlPublication.js';
 import { ReportsSettings } from './Reports.js';
 import React, { useEffect, useState, useRef } from 'react';
@@ -440,6 +441,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
             <>
               <SchemaPanel projectId={projectId} shared={shared} />
               <SqlGeneratedKnowledge projectId={projectId} shared={shared} />
+              <Workbench root={'/projects/' + projectId + '/mssql/'} shared={shared} />
             </>
           )}
         </CatalogChoice>
@@ -523,6 +525,20 @@ function SchemaPanel({ projectId, shared }: { projectId: string; shared: boolean
       clearTimeout(timer);
     };
   }, [projectId, query, offset, status?.at, status?.state]);
+  const startRefresh = async (incremental: boolean) => {
+    setBusy(true);
+    setError('');
+    setSelected(undefined);
+    selectedRequest.current++;
+    try {
+      await api('/projects/' + projectId + '/mssql/schema', 'POST', { incremental });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const reviewNote = async (accept: boolean) => {
     if (!selected) return;
     const n = ++selectedRequest.current;
@@ -574,20 +590,17 @@ function SchemaPanel({ projectId, shared }: { projectId: string; shared: boolean
         {!shared && (
           <button
             disabled={busy || status?.state === 'running'}
-            onClick={async () => {
-              setBusy(true);
-              setError('');
-              try {
-                await api(`/projects/${projectId}/mssql/schema`, 'POST', {});
-                await refresh();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
+            onClick={() => void startRefresh(false)}
           >
             {status?.count ? 'Refresh schema' : 'Initialize database knowledge'}
+          </button>
+        )}
+        {!shared && !!status?.count && status.state !== 'stale' && (
+          <button
+            disabled={busy || status.state === 'running'}
+            onClick={() => void startRefresh(true)}
+          >
+            Refresh changed objects
           </button>
         )}
         {!shared && status?.state === 'running' && (
@@ -650,6 +663,21 @@ function SchemaPanel({ projectId, shared }: { projectId: string; shared: boolean
             {selected.database}.{selected.schema}.{selected.name}
           </h3>
           {selected.obsolete && <p>Obsolete or no longer visible.</p>}
+          {!selected.obsolete && (
+            <ObjectTools
+              key={selected.id}
+              root={'/projects/' + projectId + '/mssql/'}
+              doc={selected}
+              shared={shared}
+              reload={async () => {
+                const n = ++selectedRequest.current;
+                const doc = await api<SchemaObject>(
+                  '/projects/' + projectId + '/mssql/schema/objects/' + selected.id,
+                );
+                if (n === selectedRequest.current) setSelected(doc);
+              }}
+            />
+          )}
           <RichMarkdown text={selected.text} />
           {!shared && selected.text.includes('## Notes') && (
             <div className="button-row">

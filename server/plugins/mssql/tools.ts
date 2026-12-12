@@ -29,8 +29,12 @@ export function mssqlTools(databases: string[]) {
       name: 'mssql_schema_read',
       label: 'Read cached SQL object',
       description:
-        'Read one schema object by ID from schema search. The page opens with a summary, then columns, outgoing relationships, incoming references, and indexes. Follow relationship names using search. Use offset for the next section. Obsolete/stale metadata must be checked before use.',
-      parameters: Type.Object({ id: Type.String(), offset: Type.Optional(Type.Number()) }),
+        'Read one schema object by ID from schema search. To discover a declared JOIN path, pass joinTo with another object ID in the same database. Check granularity and duplicate rows before aggregating. Empty paths mean no supported route was found. The page opens with a summary, then columns, outgoing relationships, incoming references, and indexes. Follow relationship names using search. Use offset for the next section. Obsolete/stale metadata must be checked before use.',
+      parameters: Type.Object({
+        id: Type.String(),
+        joinTo: Type.Optional(Type.String()),
+        offset: Type.Optional(Type.Number()),
+      }),
       async execute(_id, args, signal) {
         return result(await invoke('schema_read', args, signal));
       },
@@ -39,7 +43,7 @@ export function mssqlTools(databases: string[]) {
       name: 'mssql_knowledge_search',
       label: 'Search SQL subject areas and recipes',
       description:
-        'Search generated database knowledge: subject-area pages that name what a group of related tables covers, a glossary of abbreviations this schema repeats, and parameterized query templates without results or example values. Use this when the supplied reference pack lacks the needed business vocabulary or method. Check cached schema only for objects or details not already supplied. All of it is model-written interpretation and may be wrong; the catalog tables in mssql_schema_read are authoritative.',
+        'Search generated database knowledge: subject-area pages that name what a group of related tables covers, a glossary of abbreviations this schema repeats, and parameterized query templates without results or example values. Use this when the supplied reference pack lacks the needed business vocabulary or method. Check cached schema only for objects or details not already supplied. Human glossary overrides and generated interpretations are guidance; the catalog tables in mssql_schema_read are authoritative.',
       parameters: Type.Object({
         query: Type.String(),
         kind: Type.Optional(

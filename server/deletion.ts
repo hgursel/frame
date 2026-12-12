@@ -66,6 +66,7 @@ export function deleteWorkspaceData(
     knowledge.locks.has(projectId) ||
     sql.schema.jobs.has(projectId) ||
     sql.notes.jobs.has(projectId) ||
+    sql.intelligence.running.has(projectId) ||
     sql.inFlight.size
   )
     throw fail(
@@ -156,6 +157,8 @@ export function deleteWorkspaceData(
           'report_settings',
           'mssql_schema',
           'mssql_schema_state',
+          'mssql_business',
+          'mssql_benchmarks',
           'mssql_notes',
           'mssql_pages',
           'mssql_gaps',
@@ -163,6 +166,7 @@ export function deleteWorkspaceData(
           'mssql_notes_state',
         ])
           store.db.prepare(`DELETE FROM ${table} WHERE projectId=?`).run(projectId);
+        store.db.prepare('DELETE FROM meta WHERE key=?').run('sql-refresh:' + projectId);
         store.db.prepare('DELETE FROM projects WHERE id=?').run(projectId);
         const settings = store.meta('maintenance-settings');
         if (settings) {
