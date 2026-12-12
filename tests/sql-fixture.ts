@@ -16,6 +16,7 @@ export const config: MssqlSettings = {
 export class FakeSql implements SqlDriver {
   calls: { login: string; command: SqlCommand }[] = [];
   count = 1105;
+  revision = new Map<number, string>();
   failMetadata = false;
   hold = false;
   async execute(
@@ -34,13 +35,22 @@ export class FakeSql implements SqlDriver {
       if (this.failMetadata) throw new Error('metadata unavailable');
       const after = Number(command.parameters![0]!.value);
       const rows = [];
-      for (let i = after + 1; i <= Math.min(after + 100, this.count); i++)
+      // SQL Server evaluates the IN predicate before TOP. Changed IDs can
+      // be sparse and span many source pages.
+      const requested = new Set(command.parameters!.slice(1).map((p) => Number(p.value)));
+      const inventory = command.sql.startsWith('SELECT v.objectId,');
+      for (let i = after + 1; i <= this.count && rows.length < 100; i++) {
+        if (requested.size && !requested.has(i)) continue;
+        if (inventory) {
+          rows.push([i, 'dbo', 'Table' + i, this.revision.get(i) ?? 'rev' + i]);
+          continue;
+        }
         rows.push([
           i,
           'dbo',
           `Table${i}`,
           'USER_TABLE',
-          `Business table ${i}`,
+          this.revision.get(i) ?? `Business table ${i}`,
           i * 10,
           i === 1 ? 1104 : 0,
           '[{"name":"id","dataType":"int","maxLength":4,"nullable":false,"identityColumn":true},{"name":"parentId","dataType":"int","maxLength":4,"nullable":true},{"name":"value","dataType":"nvarchar","maxLength":200,"nullable":true},{"name":"açıklama","dataType":"nvarchar","maxLength":400,"nullable":true,"description":"Şube açıklaması"}]',
@@ -50,22 +60,27 @@ export class FakeSql implements SqlDriver {
             ? '[{"name":"FK_parent","referencingSchema":"dbo","referencingTable":"Table2","referencingColumn":"parentId","columnName":"id"}]'
             : '[]',
           '[]',
+          this.revision.get(i) ?? 'rev' + i,
         ]);
+      }
       return {
-        columns: [
-          'objectId',
-          'schemaName',
-          'objectName',
-          'kind',
-          'description',
-          'approxRows',
-          'referencedByCount',
-          'columnsJson',
-          'indexesJson',
-          'relationshipsJson',
-          'referencedByJson',
-          'parametersJson',
-        ],
+        columns: inventory
+          ? ['objectId', 'schemaName', 'objectName', 'fingerprint']
+          : [
+              'objectId',
+              'schemaName',
+              'objectName',
+              'kind',
+              'description',
+              'approxRows',
+              'referencedByCount',
+              'columnsJson',
+              'indexesJson',
+              'relationshipsJson',
+              'referencedByJson',
+              'parametersJson',
+              'fingerprint',
+            ],
         rows,
         affected: 0,
         truncated: false,
@@ -95,6 +110,8 @@ export class FakeGenerator implements Generator {
   ) {
     signal.throwIfAborted();
     this.calls.push(request.prompt);
+    if (request.system.startsWith('Produce one read-only T-SQL'))
+      return JSON.stringify({ sql: 'SELECT id FROM dbo.Table2' });
     if (this.fail) throw new Error('model unavailable');
     const wrap = (json: string) =>
       this.prose ? `Sure! Here you go:\n\`\`\`json\n${json}\n\`\`\`` : json;

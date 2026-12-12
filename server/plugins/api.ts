@@ -37,6 +37,7 @@ export function projectPluginsApi(
       runner.projectBusy(id) ||
       sql.schema.jobs.has(id) ||
       sql.notes.jobs.has(id) ||
+      sql.intelligence.running.has(id) ||
       reports.busy(id)
     )
       throw Object.assign(new Error('Stop active tasks before changing project plugins.'), {

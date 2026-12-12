@@ -32,6 +32,14 @@ There is one active response per conversation and no per-user conversation limit
 
 Knowledge maintenance remains installed with its existing scheduling/settings; it is not redesigned or removed. Its management view is admin-only and filters project content to the current owner.
 
+## Workspace dashboard
+
+**Admin → Dashboard** opens by default once the model is configured. New installations keep Model as the first setup screen. The dashboard refreshes every minute while visible. Select a day for its breakdown.
+
+- The chart covers the current UTC day and the preceding six days. Totals count retained run records in saved conversations, including scheduled runs. Deleted conversations and incognito runs are excluded. Active users are enabled accounts with a saved run in that period.
+- Live model request counts include background work. The last 500 saved run samples since restart provide model speed and failure context. See Diagnostics for the full breakdown.
+- Shared SQL knowledge shows published object count, note coverage, review counts and the latest check. Schema changes or a failed check surface here. Open MSSQL settings for the affected names or to run another check.
+
 ## Local diagnostics
 
 **Admin → Diagnostics** shows a snapshot. Use **Refresh** to update it. Live counts cover all model capacity holders and waiters, including background jobs. The in-memory history covers the last 500 finished non-incognito prompt runs across the installation since startup. It excludes standalone compactions and background maintenance. The dashboard groups by profile name and model ID, with no prompt bodies, user identifiers, SQL statements, tool arguments or outputs in its samples.

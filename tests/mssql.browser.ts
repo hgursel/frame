@@ -193,7 +193,11 @@ try {
   await page.getByLabel('Password').fill('sql-browser-password');
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await openAccountPage(page, 'Admin');
-  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Workspace overview' })).toBeVisible();
+  await expect(page.locator('.usage-bars button')).toHaveCount(7);
+  await page.screenshot({ path: '/tmp/dashboard-sql.png' });
+  await page.getByRole('button', { name: 'Manage SQL knowledge' }).click();
+  await expect(page.getByLabel('SQL Server host')).toBeVisible();
   await page.getByRole('button', { name: 'Charts plugin', exact: true }).click();
   await page.getByLabel('Enable Charts system-wide').check();
   await page.getByRole('button', { name: 'Save Charts settings' }).click();
@@ -253,15 +257,44 @@ try {
   await expect(page.locator('.schema-preview')).not.toContainText('Holds business records');
   await expect(page.getByRole('button', { name: 'Reject note', exact: true })).toHaveCount(0);
 
+  const section = (text: string) => page.locator('summary').filter({ hasText: text }).first();
+  await section('Find a JOIN path').click();
+  await page.getByRole('button', { name: 'references [dbo].[Table1]', exact: true }).click();
+  await expect(page.locator('.schema-preview .sql-toolbox pre')).toContainText(
+    't0.[parentId] = t1.[id]',
+  );
+  await section('Edit column descriptions').click();
+  await page.getByLabel('Choose column').selectOption('parentId');
+  await page.getByLabel('Column description', { exact: true }).fill('Owning business account');
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page.locator('.schema-preview')).toContainText('Owning business account');
+  await section('Edit column descriptions').click();
+  await section('Knowledge quality').click();
+  await page.getByLabel('Business term', { exact: true }).fill('AR');
+  await page.getByLabel('Business definition', { exact: true }).fill('Accounts receivable');
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page.getByLabel('Existing glossary term')).toContainText('AR');
+  await section('SQL accuracy tests').click();
+  await page.getByLabel('Benchmark question').fill('List IDs from Table2');
+  await page.getByLabel('Reference SELECT').fill('SELECT id FROM dbo.Table2');
+  await page.getByRole('button', { name: 'Save question', exact: true }).click();
+  await page.getByRole('button', { name: 'Run test', exact: true }).click();
+  await expect(page.getByText(/1 matched out of 1/)).toBeVisible();
   const project = ctx.store.projects().find((p: any) => p.name === 'Database project');
   schemaId = ctx.mssql.schema.search(project.id, ['Dev'], 'Table1105').objects[0].id;
-  const metadataCalls = driver.calls.length;
+
   await openAccountPage(page, 'Admin');
   await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
   await page.getByRole('button', { name: 'MSSQL plugin', exact: true }).click();
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Publish snapshot', exact: true }).click();
   await expect(page.getByText('Shared SQL knowledge published.')).toBeVisible({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByText(/Last check .*current/)).toBeVisible({ timeout: 10000 });
+  const metadataCalls = driver.calls.length;
+  await page.getByRole('button', { name: 'Preview changes' }).click();
+  await expect(page.getByText(/Snapshot differences/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Republish snapshot' })).toBeEnabled();
   await page.getByRole('button', { name: 'Project menu: Database project', exact: true }).click();
   await page.getByRole('button', { name: 'Project settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Plugins', exact: true }).click();

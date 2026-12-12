@@ -7,7 +7,7 @@ import { fail } from './policy.js';
 
 // SQL Server 2016+ catalog metadata only. Bounded pages; never sample business rows.
 // Row counts come from sys.partitions rather than a DMV so the read login needs no VIEW DATABASE STATE.
-export const metadataQuery = `SELECT TOP (100) o.object_id AS objectId, s.name AS schemaName, o.name AS objectName, o.type_desc AS kind,
+const catalogPage = `SELECT TOP (100) o.object_id AS objectId, s.name AS schemaName, o.name AS objectName, o.type_desc AS kind,
 CAST(ep.value AS nvarchar(1024)) AS description,
 (SELECT SUM(p.[rows]) FROM sys.partitions p WHERE p.object_id=o.object_id AND p.index_id IN (0,1)) AS approxRows,
 (SELECT COUNT(DISTINCT fk.parent_object_id) FROM sys.foreign_keys fk WHERE fk.referenced_object_id=o.object_id) AS referencedByCount,
@@ -19,10 +19,40 @@ CAST(ep.value AS nvarchar(1024)) AS description,
 (SELECT fk.name, pc.name AS columnName, rs.name AS referencedSchema, ro.name AS referencedTable, rc.name AS referencedColumn
  FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fk.object_id=fkc.constraint_object_id JOIN sys.columns pc ON pc.object_id=fkc.parent_object_id AND pc.column_id=fkc.parent_column_id JOIN sys.objects ro ON ro.object_id=fkc.referenced_object_id JOIN sys.schemas rs ON rs.schema_id=ro.schema_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE fk.parent_object_id=o.object_id ORDER BY fk.object_id, fkc.constraint_column_id FOR JSON PATH) AS relationshipsJson,
 (SELECT TOP (200) fk.name, ps.name AS referencingSchema, po.name AS referencingTable, pc.name AS referencingColumn, rc.name AS columnName
- FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fk.object_id=fkc.constraint_object_id JOIN sys.objects po ON po.object_id=fkc.parent_object_id JOIN sys.schemas ps ON ps.schema_id=po.schema_id JOIN sys.columns pc ON pc.object_id=fkc.parent_object_id AND pc.column_id=fkc.parent_column_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE fk.referenced_object_id=o.object_id ORDER BY po.name, fkc.constraint_column_id FOR JSON PATH) AS referencedByJson,
+ FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fk.object_id=fkc.constraint_object_id JOIN sys.objects po ON po.object_id=fkc.parent_object_id JOIN sys.schemas ps ON ps.schema_id=po.schema_id JOIN sys.columns pc ON pc.object_id=fkc.parent_object_id AND pc.column_id=fkc.parent_column_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE fk.referenced_object_id=o.object_id ORDER BY po.name,fk.object_id, fkc.constraint_column_id FOR JSON PATH) AS referencedByJson,
 (SELECT p.name, t.name AS dataType, p.max_length AS maxLength, p.precision, p.scale, p.is_output AS [output] FROM sys.parameters p JOIN sys.types t ON p.user_type_id=t.user_type_id WHERE p.object_id=o.object_id ORDER BY p.parameter_id FOR JSON PATH) AS parametersJson
 FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id LEFT JOIN sys.extended_properties ep ON ep.class=1 AND ep.major_id=o.object_id AND ep.minor_id=0 AND ep.name='MS_Description'
 WHERE o.is_ms_shipped=0 AND o.type IN ('U','V','P') AND o.object_id>@after ORDER BY o.object_id`;
+
+// Hash structural metadata on SQL Server. Counts of business rows can drift without
+// changing a definition. Include both FK directions and extended properties.
+function catalogSql(inventory: boolean, ids = 0) {
+  const filter = ids
+    ? ' AND o.object_id IN (' + Array.from({ length: ids }, (_, i) => '@item' + i).join(',') + ')'
+    : '';
+  const page = catalogPage.replace('o.object_id>@after', 'o.object_id>@after' + filter);
+  return `SELECT ${inventory ? 'v.objectId,v.schemaName,v.objectName' : 'v.*'},
+ CONVERT(varchar(64),HASHBYTES('SHA2_256',(SELECT v.schemaName, v.objectName, v.kind, v.description, v.columnsJson, v.indexesJson, v.relationshipsJson, v.referencedByJson, v.parametersJson FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)),2) AS fingerprint
+ FROM (${page}) v ORDER BY v.objectId`;
+}
+export const metadataQuery = catalogSql(false);
+export type ChangeSet = {
+  added: string[];
+  changed: string[];
+  removed: string[];
+  unchanged: number;
+};
+export const compactChanges = (d: ChangeSet) =>
+  Object.fromEntries(
+    (['added', 'changed', 'removed'] as const).map((k) => [
+      k,
+      { count: d[k].length, sample: d[k].slice(0, 20) },
+    ]),
+  );
+const objectKey = (database: string, schema: string, name: string) =>
+  createHash('sha256')
+    .update(JSON.stringify([database, schema, name]))
+    .digest('hex');
 
 /**
  * Split identifiers so `CustomerOrders` and `LG_001_CLCARD` also match their parts, and fold
@@ -94,7 +124,7 @@ export function importanceOf(rows: number, referencedBy: number, kind: string, h
 // Text relevance dominates; importance only separates objects that match equally well.
 
 const COLUMNS =
-  'projectId,generation,id,databaseName,schemaName,name,kind,text,obsolete,at,rowCount,refCount,importance,summary,label,terms,refs';
+  'projectId,generation,id,databaseName,schemaName,name,kind,text,obsolete,at,rowCount,refCount,importance,summary,label,terms,refs,fingerprint,foreignKeys';
 const CARD =
   'id,databaseName AS database,schemaName AS schema,name,kind,at,obsolete,rowCount,summary';
 const card = (row: any) => ({ ...row, obsolete: !!row.obsolete });
@@ -107,7 +137,7 @@ export class SchemaCache {
   /** False when SQLite has no FTS5 support; search then falls back to substring scanning. */
   readonly fts: boolean;
   /** Set by the plugin so saved notes can re-index their aliases into a fresh generation. */
-  afterImport?: (projectId: string) => void;
+  afterImport?: (projectId: string, reused?: Set<string>) => void;
   private readonly ranked = new Map<string, boolean>();
   constructor(
     readonly store: Store,
@@ -125,6 +155,8 @@ export class SchemaCache {
       'terms TEXT',
       'refs TEXT',
       'noteTerms TEXT',
+      'fingerprint TEXT',
+      'foreignKeys TEXT',
     ])
       try {
         store.db.exec(`ALTER TABLE mssql_schema ADD COLUMN ${column}`);
@@ -167,7 +199,7 @@ export class SchemaCache {
   copyCatalog(id: string, target: string, version: string) {
     const db = this.store.db;
     db.prepare(
-      `INSERT INTO mssql_schema (${COLUMNS}) SELECT ?,?,id,databaseName,schemaName,name,kind,text,obsolete,at,rowCount,refCount,importance,summary,label,terms,refs
+      `INSERT INTO mssql_schema (${COLUMNS}) SELECT ?,?,id,databaseName,schemaName,name,kind,text,obsolete,at,rowCount,refCount,importance,summary,label,terms,refs,fingerprint,foreignKeys
       FROM mssql_schema WHERE projectId=? AND generation=? AND obsolete=0`,
     ).run(target, version, id, this.current(id));
     db.prepare(
@@ -376,13 +408,77 @@ export class SchemaCache {
         ]),
     );
   }
-  start(projectId: string, settings: MssqlSettings) {
+  async changes(projectId: string, settings: MssqlSettings, signal: AbortSignal) {
+    this.ensureSource(projectId, settings);
+    const known = new Map(
+      this.store.db
+        .prepare(
+          'SELECT id,databaseName,schemaName,name,fingerprint FROM mssql_schema WHERE projectId=? AND generation=? AND obsolete=0',
+        )
+        .all(projectId, this.current(projectId))
+        .map((r) => [String(r.id), r]),
+    );
+    const changed = new Map<string, Map<number, string>>();
+    const reuse: string[] = [];
+    const diff: ChangeSet = { added: [], changed: [], removed: [], unchanged: 0 };
+    let total = 0;
+    for (const database of settings.databases) {
+      const ids = new Map<number, string>();
+      changed.set(database, ids);
+      let after = 0;
+      while (true) {
+        signal.throwIfAborted();
+        const page = await this.driver.execute(
+          settings,
+          'read',
+          {
+            database,
+            sql: catalogSql(true),
+            parameters: [{ name: 'after', type: 'int', value: after }],
+          },
+          signal,
+          { rows: 100, bytes: 16_000_000 },
+        );
+        if (page.truncated || !page.columns.includes('fingerprint'))
+          throw fail('Incomplete schema inventory.');
+        for (const row of page.rows) {
+          const r = Object.fromEntries(page.columns.map((k, i) => [k, row[i]]));
+          const n = Number(r.objectId);
+          if (
+            !Number.isSafeInteger(n) ||
+            n <= after ||
+            !r.objectName ||
+            !r.schemaName ||
+            !r.fingerprint ||
+            ++total > 50000
+          )
+            throw fail('Invalid schema inventory.');
+          after = n;
+          const id = objectKey(database, String(r.schemaName), String(r.objectName));
+          const old = known.get(id);
+          known.delete(id);
+          if (old?.fingerprint === r.fingerprint) {
+            reuse.push(id);
+            diff.unchanged++;
+            continue;
+          }
+          ids.set(n, String(r.fingerprint));
+          diff[old ? 'changed' : 'added'].push(database + '.' + r.schemaName + '.' + r.objectName);
+        }
+        if (page.rows.length < 100) break;
+      }
+    }
+    for (const row of known.values())
+      diff.removed.push(row.databaseName + '.' + row.schemaName + '.' + row.name);
+    return { diff, changed, reuse };
+  }
+  start(projectId: string, settings: MssqlSettings, incremental = false) {
     if (this.jobs.has(projectId)) throw fail('Schema initialization is already running.', 409);
     const controller = new AbortController();
     const status: SchemaStatus = { state: 'running', count: 0, progress: 'Opening schema catalog' };
     const job = { controller, status, done: Promise.resolve() };
     this.jobs.set(projectId, job);
-    job.done = this.import(projectId, settings, controller.signal, status)
+    job.done = this.import(projectId, settings, controller.signal, status, incremental)
       .catch((error) => {
         const state = controller.signal.aborted ? 'cancelled' : 'error';
         const previous = this.store.db
@@ -529,6 +625,7 @@ export class SchemaCache {
     settings: MssqlSettings,
     signal: AbortSignal,
     status: SchemaStatus,
+    incremental: boolean,
   ) {
     const generation = randomUUID(),
       at = new Date().toISOString();
@@ -543,31 +640,73 @@ export class SchemaCache {
       ? this.store.db.prepare('INSERT INTO mssql_schema_fts(rowid,name,terms) VALUES (?,?,?)')
       : undefined;
     try {
+      const delta = incremental ? await this.changes(projectId, settings, signal) : undefined;
+      if (delta) {
+        status.count = delta.reuse.length;
+        if (
+          !delta.diff.added.length &&
+          !delta.diff.removed.length &&
+          !delta.diff.changed.length &&
+          this.current(projectId)
+        ) {
+          signal.throwIfAborted();
+          this.store.db
+            .prepare(
+              "UPDATE mssql_schema_state SET state='ready',error=NULL,at=? WHERE projectId=?",
+            )
+            .run(at, projectId);
+          this.store.setMeta(
+            'sql-refresh:' + projectId,
+            JSON.stringify({ ...compactChanges(delta.diff), unchanged: delta.diff.unchanged }),
+          );
+          return;
+        }
+        totalBytes = Number(
+          this.store.db
+            .prepare(
+              'SELECT COALESCE(sum(length(CAST(text AS BLOB))),0) AS bytes FROM mssql_schema WHERE projectId=? AND generation=? AND id IN (SELECT value FROM json_each(?))',
+            )
+            .get(projectId, this.current(projectId), JSON.stringify(delta.reuse))!.bytes,
+        );
+      }
       for (const database of settings.databases) {
+        const changes = delta?.changed.get(database);
+        const pending = changes ? [...changes.keys()] : undefined;
         let after = 0;
         while (true) {
           signal.throwIfAborted();
           status.progress = database + ' · ' + status.count + ' objects';
+          const batch = pending?.splice(0, 100);
+          if (batch && !batch.length) break;
           const result = await this.driver.execute(
             settings,
             'read',
             {
               database,
-              sql: metadataQuery,
-              parameters: [{ name: 'after', type: 'int', value: after }],
+              sql: batch ? catalogSql(false, batch.length) : metadataQuery,
+              parameters: [
+                { name: 'after', type: 'int', value: after },
+                ...(batch || []).map((value, i) => ({
+                  name: 'item' + i,
+                  type: 'int' as const,
+                  value,
+                })),
+              ],
             },
             signal,
             { rows: 100, bytes: 16_000_000 },
           );
           if (result.truncated) throw fail('Metadata page exceeded its limit.');
+          if (batch && result.rows.length !== batch.length)
+            throw fail('Catalog changed during refresh.');
           for (const values of result.rows) {
             const r = Object.fromEntries(result.columns.map((c, i) => [c, values[i]])) as any;
             if (!Number.isInteger(r.objectId) || r.objectId <= after)
               throw fail('Invalid schema catalog ordering.');
             after = r.objectId;
-            const id = createHash('sha256')
-              .update(JSON.stringify([database, r.schemaName, r.objectName]))
-              .digest('hex');
+            if (batch && (!batch.includes(after) || changes?.get(after) !== r.fingerprint))
+              throw fail('Catalog changed during refresh.');
+            const id = objectKey(database, r.schemaName, r.objectName);
             const page = this.render(database, at, r);
             if (
               page.text.length > 240000 ||
@@ -593,6 +732,8 @@ export class SchemaCache {
               page.label,
               page.terms,
               page.refs,
+              r.fingerprint || null,
+              JSON.stringify(parse(r.relationshipsJson)),
             );
             index?.run(Number(written.lastInsertRowid), page.label, page.terms);
           }
@@ -605,10 +746,18 @@ export class SchemaCache {
         .get(projectId) as any;
       this.store.db.exec('BEGIN IMMEDIATE');
       try {
+        if (delta) {
+          // Move unchanged rows in place, preserving their full-text row IDs and original provenance.
+          this.store.db
+            .prepare(
+              'UPDATE mssql_schema SET generation=? WHERE projectId=? AND generation=? AND id IN (SELECT value FROM json_each(?))',
+            )
+            .run(generation, projectId, previous?.generation || '', JSON.stringify(delta.reuse));
+        }
         if (previous?.source === source) {
           this.store.db
             .prepare(
-              `INSERT OR IGNORE INTO mssql_schema (${COLUMNS}) SELECT projectId,?,id,databaseName,schemaName,name,kind,text,1,at,rowCount,refCount,importance,summary,label,terms,refs FROM mssql_schema WHERE projectId=? AND generation=?`,
+              `INSERT OR IGNORE INTO mssql_schema (${COLUMNS}) SELECT projectId,?,id,databaseName,schemaName,name,kind,text,1,at,rowCount,refCount,importance,summary,label,terms,refs,fingerprint,foreignKeys FROM mssql_schema WHERE projectId=? AND generation=?`,
             )
             .run(generation, projectId, previous.generation);
           // Objects carried over from a cache built before the index still need searchable text.
@@ -627,7 +776,19 @@ export class SchemaCache {
         this.store.db
           .prepare('INSERT OR REPLACE INTO mssql_schema_state VALUES (?,?,?,?,?,?,?)')
           .run(projectId, generation, 'ready', status.count, at, null, source);
-        this.afterImport?.(projectId);
+        if (
+          !delta ||
+          delta.diff.added.length ||
+          delta.diff.changed.length ||
+          delta.diff.removed.length
+        )
+          this.afterImport?.(projectId, delta ? new Set(delta.reuse) : undefined);
+        this.store.setMeta(
+          'sql-refresh:' + projectId,
+          JSON.stringify(
+            delta ? { ...compactChanges(delta.diff), unchanged: delta.diff.unchanged } : null,
+          ),
+        );
         this.purge('projectId=? AND generation<>?', projectId, generation);
         this.store.db.exec('COMMIT');
       } catch (error) {

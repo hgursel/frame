@@ -1,5 +1,12 @@
 # Development roadmap
 
+## SQL knowledge management and admin dashboard (implemented)
+
+- Declared foreign-key paths, incremental metadata refresh, human glossary and column guidance, and object-note coverage.
+- Private benchmark questions compare parsed SQL structures without executing SQL. Matching business outcomes and equivalent query rewrites still need human evaluation.
+- Optional scheduled catalog checks with dashboard notifications, publication previews and three prior snapshots for rollback.
+- Aggregated seven-day activity, request queues, recent model performance and shared knowledge health in Admin. Integration tests use a controlled SQL driver and local model fixtures. Live SQL Server and production model validation are separate.
+
 ## Chat workspace refresh (implemented)
 
 Per-chat MCP selection and searchable bulk permission review, conversation rename/pin/archive, explicit edit and resend as a new turn, inline email receipts, in-app image preview, resizable sidebar, wide reading mode, adaptive composer height and dismissible jump control. The UI respects reduced motion. See [Chat controls](../README.md#chat-controls).

@@ -12,6 +12,7 @@ import type {
   SqlResult,
 } from '../../../shared/plugins.js';
 import { classify, commandSchema, commandText, fail, settingsSchema } from './policy.js';
+import { SqlIntelligence } from './intelligence.js';
 import { PublishedCatalog } from './publication.js';
 import { SchemaCache } from './schema.js';
 import { SchemaNotes, factHashOf } from './notes.js';
@@ -40,6 +41,7 @@ type Pending = {
 };
 export class MssqlPlugin extends EventEmitter {
   captureExcelData?: (conversation: string, operation: string, result: SqlResult) => void;
+  readonly intelligence: SqlIntelligence;
   readonly publication: PublishedCatalog;
   readonly schema: SchemaCache;
   readonly notes: SchemaNotes;
@@ -66,6 +68,7 @@ export class MssqlPlugin extends EventEmitter {
       (id) => store.projectSettings(id),
       () => this.driver,
     );
+    this.intelligence = new SqlIntelligence(this);
     this.publication = new PublishedCatalog(store, this.schema, this.notes);
     store.db
       .exec(`CREATE TABLE IF NOT EXISTS project_plugins (projectId TEXT, plugin TEXT, enabled INTEGER NOT NULL, PRIMARY KEY(projectId,plugin));
@@ -144,7 +147,7 @@ export class MssqlPlugin extends EventEmitter {
     writeFileSync(file + '.tmp', JSON.stringify(s, null, 2), { mode: 0o600 });
     renameSync(file + '.tmp', file);
     if (this.schema.source(prior) !== this.schema.source(s)) {
-      this.publication.replace(prior, this.publication.current(prior)?.version ?? null);
+      this.publication.reset();
       this.schema.invalidate();
       this.notes.reset();
     }
@@ -221,10 +224,15 @@ export class MssqlPlugin extends EventEmitter {
       const v = z
         .object({
           id: z.string().regex(/^[a-f0-9]{64}$/),
+          joinTo: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional(),
           offset: z.number().int().min(0).max(240000).default(0),
         })
         .parse(args);
       const doc = this.schema.read(source, settings.databases, v.id);
+      if (v.joinTo) return this.intelligence.relationships(source, v.id, v.joinTo);
       const page = doc.text + this.notesSection(source, doc);
       return {
         ...doc,
@@ -417,7 +425,13 @@ export class MssqlPlugin extends EventEmitter {
     projectId: string,
     doc: { database: string; schema: string; name: string; text: string },
   ) {
-    return this.notes.section(projectId, doc.database, doc.schema, doc.name, factHashOf(doc.text));
+    const id = createHash('sha256')
+      .update(JSON.stringify([doc.database, doc.schema, doc.name]))
+      .digest('hex');
+    return (
+      this.intelligence.columnSection(projectId, id, doc.text) +
+      this.notes.section(projectId, doc.database, doc.schema, doc.name, factHashOf(doc.text))
+    );
   }
   /** The OKF export carries the catalog pages, their notes, and the generated knowledge pages. */
   exportPages(projectId: string, databases: string[]) {
@@ -434,7 +448,7 @@ export class MssqlPlugin extends EventEmitter {
     }
     for (const page of this.notes.pages(projectId))
       pages[`mssql-knowledge/${page.kind}-${page.id.slice(0, 16)}.md`] =
-        `---\n${JSON.stringify({ type: 'Database Knowledge', title: page.title, kind: page.kind, generated: { by: `model:${page.modelId}`, at: page.at }, review: page.state })}\n---\n\n# ${page.title}\n\nModel-written interpretation of catalog metadata, not a catalog fact.\n\n${page.body}\n`;
+        `---\n${JSON.stringify({ type: 'Database Knowledge', title: page.title, kind: page.kind, generated: { by: `model:${page.modelId}`, at: page.at }, review: page.state })}\n---\n\n# ${page.title}\n\n${page.human ? 'Business definition supplied by a project editor.' : 'Model-written interpretation of catalog metadata, not a catalog fact.'}\n\n${page.body}\n`;
     return pages;
   }
   async test(database: string, login: 'read' | 'write') {
@@ -453,6 +467,8 @@ export class MssqlPlugin extends EventEmitter {
     );
   }
   async close() {
+    for (const job of this.intelligence.running.values()) job.abort();
+    await this.publication.close();
     for (const run of this.controllers.keys()) this.cancelRun(run);
     await Promise.allSettled([...this.inFlight]);
     await this.notes.close();

@@ -48,6 +48,8 @@ import './settings.css';
 import './refresh.css';
 import './organization.css';
 import './workspace-admin.css';
+import './sql-dashboard.css';
+import { Dashboard } from './Dashboard.js';
 
 function Logo() {
   return (
@@ -1097,7 +1099,7 @@ function Workspace() {
         {page === 'settings' ? (
           <UserSettings theme={theme} onThemeChange={setTheme} />
         ) : page === 'admin' && user?.role === 'admin' && settings ? (
-          <Settings onSaved={refresh} />
+          <Settings onSaved={refresh} configured={!!settings.modelId} />
         ) : page === 'scheduled' ? (
           <ScheduledPanel projects={projects} />
         ) : page === 'knowledge' && project ? (
@@ -1586,7 +1588,7 @@ function Workspace() {
   );
 }
 
-function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
+function Settings({ onSaved, configured }: { onSaved: () => Promise<void>; configured: boolean }) {
   const [form, setForm] = useState<PublicSettings>();
   const [logo, setLogo] = useState<string>();
   const [logoVersion, setLogoVersion] = useState(0);
@@ -1630,6 +1632,7 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
     };
   }, []);
   const tabs = [
+    'dashboard',
     'users',
     'model',
     'instructions',
@@ -1643,8 +1646,9 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
     'departments',
     'diagnostics',
   ] as const;
-  const [tab, setTab] = useState<(typeof tabs)[number]>('model');
+  const [tab, setTab] = useState<(typeof tabs)[number]>(configured ? 'dashboard' : 'model');
   const [visited, setVisited] = useState(new Set<string>(['model']));
+  const [sqlShortcut, setSqlShortcut] = useState(0);
   const selectTab = (name: (typeof tabs)[number]) => {
     setTab(name);
     setVisited((v) => new Set([...v, name]));
@@ -1718,6 +1722,21 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
           ))}
         </div>
         <div className="settings-content">
+          <div
+            role="tabpanel"
+            id="settings-dashboard"
+            aria-labelledby="tab-dashboard"
+            hidden={tab !== 'dashboard'}
+          >
+            {tab === 'dashboard' && (
+              <Dashboard
+                go={(topic) => {
+                  if (topic === 'plugins') setSqlShortcut((n) => n + 1);
+                  selectTab(topic);
+                }}
+              />
+            )}
+          </div>
           <div
             role="tabpanel"
             id="settings-departments"
@@ -2058,7 +2077,7 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
             aria-labelledby="tab-plugins"
             hidden={tab !== 'plugins'}
           >
-            {visited.has('plugins') && <PluginCatalog />}
+            {visited.has('plugins') && <PluginCatalog sqlShortcut={sqlShortcut} />}
           </div>
           <div
             id="settings-skills"

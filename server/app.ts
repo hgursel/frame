@@ -2,6 +2,7 @@ import { McpService } from './mcp/service.js';
 import { mcpApi } from './mcp/api.js';
 import { Browsers } from './browser/service.js';
 import { browserApi, browserDeviceRoute } from './browser/api.js';
+import { dashboard } from './dashboard.js';
 import { Scheduled, scheduledApi } from './scheduled.js';
 import { Email, emailApi } from './email.js';
 import { installAuthorization, usernameSchema } from './auth.js';
@@ -152,6 +153,10 @@ export async function createApp(options: {
   mssql.captureExcelData = (conversation, operation, result) =>
     excel.capture(conversation, operation, result);
   // Enrichment shares one local model with chat, so it pauses instead of competing for it.
+  mssql.publication.startTimer(
+    () => mssql.settings(),
+    () => !!(runner.active.size || mssql.schema.jobs.size || mssql.notes.jobs.size),
+  );
   mssql.notes.busy = () => runner.active.size > 0;
   const wiki = new Wiki(knowledge);
   const departments = new Departments(store);
@@ -349,6 +354,7 @@ export async function createApp(options: {
     if (logo !== undefined) store.setMeta('workspace-logo', logo);
     return { ok: true };
   });
+  app.get('/api/admin/dashboard', () => dashboard(mssql, runner));
   app.get('/api/admin/diagnostics', () => runner.diagnosticsSnapshot());
   app.get('/api/admin/model-profiles', () =>
     store.db.prepare('SELECT id,name FROM model_profiles ORDER BY name').all(),

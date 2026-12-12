@@ -69,6 +69,9 @@ export interface SchemaCard {
   summary: string | null;
 }
 export interface SchemaObject extends SchemaCard {
+  columns?: string[];
+  business?: { name: string; description: string }[];
+  generation?: string;
   text: string;
   noteVersion?: string;
 }

@@ -4,8 +4,11 @@ import { ExcelSettings } from './ExcelSettings.js';
 import { PluginSettings } from './Plugins.js';
 import { ChartsSettings } from './Charts.js';
 import { ReportsSettings } from './Reports.js';
-export function PluginCatalog() {
+export function PluginCatalog({ sqlShortcut = 0 }: { sqlShortcut?: number }) {
   const [selected, setSelected] = useState('reports');
+  React.useEffect(() => {
+    if (sqlShortcut) setSelected('mssql');
+  }, [sqlShortcut]);
   const plugins = [
     {
       id: 'reports',

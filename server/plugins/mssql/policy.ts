@@ -56,6 +56,12 @@ export const commandSchema = z
   .refine((v) => !!v.sql !== !!v.procedure, 'Provide SQL or a procedure, not both');
 export const quote = (s: string) => '[' + s.replaceAll(']', ']]') + ']';
 const sqlParser = new parser.Parser();
+export function readShape(sql: string, database: string, settings: MssqlSettings) {
+  if (classify({ sql, database, parameters: [] }, settings) !== 'read')
+    throw fail('Use a read-only SELECT.');
+  const ast = sqlParser.astify(sql, { database: 'TransactSQL' });
+  return JSON.stringify(Array.isArray(ast) ? ast[0] : ast);
+}
 /** Parse the entire statement. Unsupported T-SQL fails closed; never infer safety from a prefix. */
 export function classify(
   command: SqlCommand,
