@@ -106,10 +106,10 @@ try {
     await expect(heading).toBeVisible();
     const name = heading.locator('span');
     await expect(name).toHaveText('Alice');
-    const accent = await heading.evaluate((el) => {
+    const accent = await page.evaluate(() => {
       const probe = document.createElement('span');
       probe.style.color = 'var(--accent)';
-      el.appendChild(probe);
+      document.body.appendChild(probe);
       const color = getComputedStyle(probe).color;
       probe.remove();
       return color;
@@ -132,7 +132,10 @@ try {
     );
   };
   await checkWelcome(alice);
+  // Wait for the new chat to mount before checking its identical greeting.
+  const nextLogo = alice.waitForResponse('**/api/workspace-logo');
   await alice.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await nextLogo;
   await checkWelcome(alice);
   await alice.screenshot({ path: '/tmp/frame-greeting.png' });
   await openAccountPage(alice, 'Settings');
@@ -148,6 +151,7 @@ try {
   await alice.getByLabel('Color theme').selectOption('dark');
   await alice.reload();
   await expect(alice.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await checkWelcome(alice);
   await expect(admin.locator('html')).toHaveAttribute('data-theme', 'light');
   await openAccountPage(alice, 'Settings');
   await expect(alice.getByLabel('Color theme')).toHaveValue('dark');
