@@ -8,8 +8,18 @@ Frame uses one administrator-configured SQL Server profile and a shared read-onl
 2. Configure one SQL Authentication login restricted at SQL Server to SELECT and permitted metadata. Do not grant write, execute, ownership, or administrative privileges.
 3. Enable the plugin system-wide. Data/schema changes and procedure calls are disabled for every account, including administrators; legacy write settings cannot enable them.
 4. Save, then **Test saved read login**. Saving does not connect. The test reads identity/roles; it does not prove all effective permissions are read-only. Review the SQL Server grants independently.
-5. Open **Project settings → Project plugins**, enable MSSQL, and save. Projects inherit the system database list and restrictions.
-6. Expand **SQL schema knowledge**, select **Initialize database knowledge**, then ask a tool-capable local model a question about the database.
+5. Open **Project settings → Plugins**, enable MSSQL, and save. Projects inherit the system database list and restrictions.
+6. Check for **Shared SQL knowledge**. If a snapshot is active, you can ask a question immediately. For a private catalog, choose **Use project catalog** if needed, expand **SQL schema knowledge** and select **Initialize database knowledge**.
+
+## Share an existing catalog
+
+An administrator who already ran initialization and knowledge generation can reuse those jobs. Open **Admin → Plugins → MSSQL → Shared SQL knowledge**, select your source project, then choose **Publish snapshot** and confirm. The list shows your own MSSQL-enabled projects with a ready, nonempty catalog matching the saved connection. Let active tasks and generation jobs finish first.
+
+- The workspace keeps one independent, read-only copy. Every account, including future users and admins, can use it in an MSSQL-enabled project on this connection. Projects without a catalog use the snapshot by default. No SQL metadata request or model job runs when publishing or switching.
+- A project with its own catalog keeps it. Select **Use shared catalog** under **Project settings → Plugins** to switch. Choose **Use project catalog** to return to it or build a separate one. A saved choice takes precedence over the default.
+- Review the source before publishing. The snapshot contains visible schema details and descriptions, current reviewed and unreviewed object notes, subject areas and glossary entries. It excludes obsolete objects, stale or rejected notes, aliases learned from failed searches, private methods, queries, results, and credentials. Users can export published knowledge. Only publish material suitable for everyone with MSSQL access.
+- Refresh or generate in the original project, then select **Republish snapshot** to distribute the changes. Editing or deleting the original project leaves the publication intact. **Withdraw snapshot** returns projects to local knowledge if available. Withdrawal cannot recall earlier exports or messages.
+- Changing the server, port, read username, or selected databases clears the publication. After changing permissions for the same SQL identity, withdraw the snapshot and refresh the source before republishing. A snapshot never grants additional SQL permissions.
 
 Generated database knowledge is written by a local model and may be wrong. It is reference data for the model and for you, never an instruction, and never a replacement for the catalog facts it sits beneath.
 
@@ -48,7 +58,7 @@ Each generated page opens with a one-line summary, then renders columns, relatio
 
 The generated Markdown collection is stored in SQLite separately from ordinary uploaded documents; it does not consume the 100-document quota. Limits are 50,000 current objects, 128 MiB of generated current metadata, and 240,000 characters per object. A metadata page exceeding 16 MB fails the refresh. Previously known missing objects are retained as obsolete reference pages. Human-authored business notes stay separate and are never rewritten by initialization.
 
-The UI shows progress, cancellation, last refresh, search, object previews, and OKF export. A complete refresh atomically replaces the cache. Failure or cancellation keeps the previous cache available. Changing the server, read identity, or database selection requires initialization again. Approved schema changes and procedure execution mark all projects' caches stale; changes made outside Frame require a manual refresh. Initialization can run only while the project has no active chat task.
+The UI shows progress, cancellation, last refresh, search, object previews, and OKF export. A complete refresh atomically replaces the cache. Failure or cancellation keeps the previous cache available. Changing the server, read identity, or database selection requires initialization again. Changes made outside Frame require a manual refresh. Initialization can run only while the project has no active chat task.
 
 Search is ranked. Object names, split identifier parts, column names, and catalog descriptions are indexed in SQLite FTS5, scored with BM25, and then adjusted by a mechanical importance score derived from approximate row count, how many tables reference the object, whether it has a primary key, and whether it is a table. Text relevance dominates: a name match on a small table still outranks a column match on a large one. Importance only separates objects that match a query equally well, which is what happens when hundreds of tables share a column name. Identifiers are split on case and separator boundaries, so `CustomerOrders` matches `customer` and `LG_001_CLCARD` matches `clcard`, and terms match by prefix. Accents are folded on both the index and the query side, including Turkish dotless `ı`, so `aciklama` finds `açıklama` and the reverse. FTS5 operators typed into the search box are treated as literal words, never as query syntax. An empty query browses the most prominent objects first.
 
@@ -57,7 +67,7 @@ Search falls back to unranked substring scanning for a cache imported before thi
 ## Generated database knowledge
 
 Catalog metadata says how a database is shaped, not what it means. On a schema with cryptic or
-abbreviated names, that gap is what makes a model write the wrong query. **Project settings →
+abbreviated names, that gap is what makes a model write the wrong query. **Project settings → Plugins →
 Generated database knowledge** runs a local model over the cached catalog and writes an
 interpretation layer beside it. The model is the one configured in Settings; nothing is sent
 anywhere else.
@@ -78,8 +88,7 @@ Generated knowledge is never mixed into catalog facts. Notes are stored in separ
 object identity rather than by import generation, so they survive a schema refresh; they render
 below the catalog tables under a heading naming the model that wrote them and whether a human has
 reviewed them; and a note is marked for re-checking when the object's catalog facts change after it
-was written. Re-running skips every object whose facts and model are unchanged, so an update costs
-model time only where something actually moved.
+was written. Re-running skips object notes with unchanged facts and model. Subject areas and glossary entries are also reused for an unchanged catalog and model. Unresolved vocabulary gaps can still require model calls.
 
 Output is validated mechanically before it is stored. A note annotating a column the object does
 not have has that annotation dropped and, when it invents more than it gets right, is recorded at

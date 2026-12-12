@@ -138,7 +138,9 @@ try {
   await page.getByLabel('Setup token').fill('browser-test-bootstrap');
   await page.getByLabel('Password').fill('browser-test-password');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await page.getByRole('heading', { name: 'Your knowledge. Your infrastructure.' }).waitFor();
+  await page
+    .getByRole('heading', { name: /^((Hi|Welcome back), admin|Ready to get started, admin[?])$/i })
+    .waitFor();
   await page.getByRole('button', { name: 'Configure the model connection' }).click();
   await page
     .getByLabel('Endpoint URL')

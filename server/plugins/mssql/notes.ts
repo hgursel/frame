@@ -126,6 +126,7 @@ export class SchemaNotes {
     projectId: string,
     query = '',
     kind: 'domain' | 'glossary' | 'recipe' | 'codes' | 'any' = 'any',
+    methodProject = projectId,
   ) {
     const source = this.pages(projectId, kind === 'any' ? undefined : kind).map((p) => ({
       ...p,
@@ -134,7 +135,7 @@ export class SchemaNotes {
       revision: p.at,
     }));
     if (kind === 'any' || kind === 'recipe')
-      for (const m of this.methodCatalog?.(projectId) || [])
+      for (const m of this.methodCatalog?.(methodProject) || [])
         source.push({
           ...m,
           title: m.name,
@@ -229,6 +230,9 @@ export class SchemaNotes {
     );
   }
   /** After a schema refresh the generation is new, so saved aliases must be folded in again. */
+  indexAliases(projectId: string, id: string, note: SchemaNote) {
+    this.schema.applyTerms(projectId, id, aliasTerms(note));
+  }
   reindex(projectId: string) {
     const objects = this.schema.facts(projectId);
     const hash = createHash('sha256')
@@ -311,8 +315,19 @@ export class SchemaNotes {
     return status;
   }
   private record(projectId: string, state: string, status: NotesStatus) {
-    if (state === 'ready') status.progress = 'Completed';
-    else if (state === 'cancelled') status.progress = 'Cancelled';
+    if (state === 'ready') {
+      status.progress = 'Completed';
+      // Completed totals include items reused on an incremental run.
+      const items = this.store.db
+        .prepare(
+          `SELECT
+        (SELECT count(*) FROM mssql_notes n JOIN mssql_schema s USING(projectId,databaseName,schemaName,name)
+         WHERE n.projectId=? AND s.obsolete=0 AND n.state IN ('proposed','accepted')) +
+        (SELECT count(*) FROM mssql_pages WHERE projectId=? AND kind IN ('domain','glossary') AND state IN ('proposed','accepted')) AS total`,
+        )
+        .get(projectId, projectId);
+      status.count = Number(items!.total);
+    } else if (state === 'cancelled') status.progress = 'Cancelled';
     else if (state === 'error') status.progress = `Stopped · ${status.progress || 'Generation'}`;
     this.store.db
       .prepare('INSERT OR REPLACE INTO mssql_notes_state VALUES (?,?,?,?,?,?)')
@@ -481,6 +496,14 @@ export class SchemaNotes {
       status.count++;
     }
   }
+  private hasPage(projectId: string, id: string, model: string) {
+    // reindex() clears generated pages when the structural catalog changes.
+    return !!this.store.db
+      .prepare(
+        "SELECT 1 FROM mssql_pages WHERE projectId=? AND id=? AND modelId=? AND state IN ('accepted','proposed')",
+      )
+      .get(projectId, id, model);
+  }
   /**
    * Pass B: the foreign-key graph split into connected components, then named. Thirty subject
    * areas are navigable in a way a thousand peer tables are not.
@@ -498,6 +521,15 @@ export class SchemaNotes {
       await this.yield(signal, projectId, status);
       index++;
       status.progress = `Naming subject areas · ${index}/${Math.min(clusters.length, MAX_DOMAINS)}`;
+      const id = createHash('sha256')
+        .update(
+          `${projectId}:domain:${cluster
+            .map((o) => o.id)
+            .sort()
+            .join(',')}`,
+        )
+        .digest('hex');
+      if (this.hasPage(projectId, id, modelId)) continue;
       const members = cluster
         .slice(0, 12)
         .map(
@@ -512,23 +544,18 @@ export class SchemaNotes {
       const tables = list(parsed?.coreTables, 12, 128).filter((t) =>
         cluster.some((o) => `${o.schema}.${o.name}`.toLowerCase() === t.toLowerCase()),
       );
-      this.store.db.prepare('INSERT OR REPLACE INTO mssql_pages VALUES (?,?,?,?,?,?,?,?)').run(
-        createHash('sha256')
-          .update(
-            `${projectId}:domain:${cluster
-              .map((o) => o.id)
-              .sort()
-              .join(',')}`,
-          )
-          .digest('hex'),
-        projectId,
-        'domain',
-        `${cluster[0].database}: ${title}`,
-        body + (tables.length ? `\n\nCore tables: ${tables.join(', ')}` : ''),
-        new Date().toISOString(),
-        modelId,
-        'proposed',
-      );
+      this.store.db
+        .prepare('INSERT OR REPLACE INTO mssql_pages VALUES (?,?,?,?,?,?,?,?)')
+        .run(
+          id,
+          projectId,
+          'domain',
+          `${cluster[0].database}: ${title}`,
+          body + (tables.length ? `\n\nCore tables: ${tables.join(', ')}` : ''),
+          new Date().toISOString(),
+          modelId,
+          'proposed',
+        );
       status.count++;
     }
   }
@@ -552,6 +579,10 @@ export class SchemaNotes {
     for (let i = 0; i < terms.length; i++) {
       await this.yield(signal, projectId, status);
       const batch = terms.slice(i, i + 1);
+      const id = createHash('sha256')
+        .update(`${projectId}:glossary:${batch[0]!.toLowerCase()}`)
+        .digest('hex');
+      if (this.hasPage(projectId, id, modelId)) continue;
       status.progress = `Defining recurring terms · ${i + 1}/${terms.length}`;
       const parsed = await this.ask(projectId, glossaryPrompt(batch, objects), 900, signal);
       const entries = parsed?.terms;
@@ -565,9 +596,7 @@ export class SchemaNotes {
         this.store.db
           .prepare('INSERT OR REPLACE INTO mssql_pages VALUES (?,?,?,?,?,?,?,?)')
           .run(
-            createHash('sha256')
-              .update(`${projectId}:glossary:${title.toLowerCase()}`)
-              .digest('hex'),
+            id,
             projectId,
             'glossary',
             title,

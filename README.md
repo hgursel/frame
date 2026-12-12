@@ -45,7 +45,8 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 - **Monitor local performance.** Open **Admin → Diagnostics** for queue depth, latency, context usage, throughput and tool counts. [Measurement details](docs/MULTIUSER.md#local-diagnostics)
 
 - **Answer focused questions.** Frame can ask up to four questions with choices and custom answers, then continue from your response.
-- **Find files in one place.** Open **Files** for conversation Sources and generated Outputs in a separate panel.
+- **Personalize new chats.** New conversations rotate friendly first-name greetings. Add a centered logo in **Admin → Instructions → Workspace instructions**.
+- **Find files in one place.** Open **Files** for conversation Sources and generated Outputs in a compact dialog that keeps the chat width unchanged.
 - **Schedule work from chat.** Review and activate one-time or recurring tasks, then manage them under **Scheduled Tasks** in the account menu at the bottom left. Use the originating project's enabled skills and file/Python tools, run read-only SQL analyses, generate reports, and send approved internal emails while offline. Results stay in Scheduled Tasks. [Set up scheduled tasks →](docs/SCHEDULED.md)
 - **Give longer tasks time.** Runs allow 60 minutes of execution, pausing the timer while waiting for question answers.
 
@@ -61,7 +62,7 @@ Use Frame in an Excel Desktop task pane: start on a blank sheet, explain or repa
 
 Excel selections now default to **100,000 cells / 1,024 columns**, with configurable limits, context-budgeted section reads, and visible supplied-range details. Grouped thinking/tool activity, a fixed-bottom composer, and a separate paginated review panel keep long conversations usable. Large writes are batched with progress and retain the same explicit approval controls. The composer includes send/stop, conversation-only file/image attachments, screenshot paste, knowledge selection, and context/throughput controls. Applied changes stay with their original response; sending a follow-up replaces a pending proposal without applying it.
 
-Install locally using an XML manifest from **Admin → Frame for Excel**. The Excel add-in uses your personal Frame account and requires trusted HTTPS and Microsoft 365 Excel with ExcelApi 1.16; Microsoft 365 Integrated Apps deployment is unnecessary. Automated tests use a simulated Office host; real Windows Excel and local-model acceptance remain required. [Installation, self-signed certificate, and pilot limits →](docs/FRAME_FOR_EXCEL.md)
+Install locally using an XML manifest from **Admin → Plugins → Frame for Excel**. The Excel add-in uses your personal Frame account and requires trusted HTTPS and Microsoft 365 Excel with ExcelApi 1.16; Microsoft 365 Integrated Apps deployment is unnecessary. Automated tests use a simulated Office host; real Windows Excel and local-model acceptance remain required. [Installation, self-signed certificate, and pilot limits →](docs/FRAME_FOR_EXCEL.md)
 
 ### SQL analysis with explicit controls
 
@@ -71,6 +72,7 @@ The built-in **MSSQL plugin** lets you work with SQL Server through conversation
 - Run supported reads through one shared read-only login. Writes, schema changes, and stored procedures are disabled for everyone.
 - Initialize searchable schema knowledge so models can find table structures and relationships without rediscovering the database each time.
 - Optionally generate per-object notes and business vocabulary, processing large catalogs one object at a time.
+- Publish an existing catalog once in **Admin → Plugins → MSSQL**. New MSSQL-enabled projects can search the read-only snapshot without repeating setup jobs.
 - Expand a query result to inspect its table and download returned rows as CSV, without filling the conversation with automatic export files.
 
 Configure the shared connection in system settings, then enable MSSQL for individual projects. SQL Server permissions must also restrict the shared login to reads and permitted metadata.
@@ -142,7 +144,7 @@ npm start
 2. Open the **⋯ account menu → Admin → Model**. Enter your OpenAI-compatible base URL, such as `http://127.0.0.1:8080/v1`, and the model alias it serves. Save and test the connection.
 3. In **Admin → Model**, match the context window to the model server’s per-request capacity and reserve room for output.
 4. Every new account starts with a private **Arena** project. Add documents under **Knowledge**, create additional projects, and start a conversation.
-5. Configure Reports, Charts, or MSSQL in **Admin → Plugins**, then enable them in **Project settings → Plugins**. Admin-only skills have their own **Skills** category. For MSSQL, initialize database knowledge.
+5. Configure Reports, Charts, MSSQL, Frame for Excel, or Frame for Browser in **Admin → Plugins**, then enable them in **Project settings → Plugins**. Admin-only skills have their own **Skills** category. For MSSQL, initialize database knowledge.
 
 The endpoint is reached from the Frame server. Administrators can configure HTTP(S) addresses, DNS names, and custom API base paths. There is no provider fallback. Configure simultaneous model requests and image/tool support in **Admin → Model**. The current connection becomes the workspace default. Add named server profiles under **Admin → Model**, then assign them to individual accounts in **Admin → Users**. Each owner’s profile applies to chat, Excel, schedules, and project knowledge generation. Requests to the same base URL share capacity.
 

@@ -1,16 +1,16 @@
 import { DepartmentAdmin, DepartmentAccess } from './Departments.js';
 import { DiagnosticsPanel } from './Diagnostics.js';
+import { Welcome, LogoPicker } from './WorkspaceBrand.js';
 import { WorkflowPicker } from './Workflows.js';
 import { Icon } from './Icon.js';
 import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './ChatLayout.js';
 import { McpSettings, ProjectMcp, ChatMcp, type ChatServer } from './Mcp.js';
-import { BrowserControls, BrowserSettings } from './Browser.js';
+import { BrowserControls } from './Browser.js';
 import { UserSettings, useAppearance } from './UserSettings.js';
 import { ScheduledPanel, ScheduleCards, ScheduledSettings } from './Scheduled.js';
 import { EmailSettings } from './Email.js';
 import { AccountGate, UsersSettings, useUser } from './Accounts.js';
 import { QuestionCard } from './QuestionCard.js';
-import { ExcelSettings } from './ExcelSettings.js';
 import { ConversationPanel } from './ConversationPanel.js';
 import './workspace.css';
 import { useChatImages, ImagePreviews, type DraftImage } from './ChatImages.js';
@@ -47,6 +47,7 @@ import './activity.css';
 import './settings.css';
 import './refresh.css';
 import './organization.css';
+import './workspace-admin.css';
 
 function Logo() {
   return (
@@ -1081,6 +1082,7 @@ function Workspace() {
               </button>
               <button
                 aria-label="Outputs and sources"
+                aria-haspopup="dialog"
                 aria-expanded={panelOpen}
                 onClick={() => setPanelOpen((v) => !v)}
               >
@@ -1159,11 +1161,7 @@ function Workspace() {
                   )}
                   {!snapshot.messages.length && !snapshot.running && (
                     <div className="welcome">
-                      <h1>
-                        Your knowledge.
-                        <br />
-                        <em>Your infrastructure.</em>
-                      </h1>
+                      <Welcome key={chatId} firstName={nameParts[0] || ''} />
                       {!settings?.modelId && user?.role === 'admin' && (
                         <button className="setup-link" onClick={() => setPage('admin')}>
                           Configure the model connection →
@@ -1545,11 +1543,6 @@ function Workspace() {
             </div>
             {panelOpen && (
               <>
-                <button
-                  className="panel-backdrop"
-                  aria-label="Dismiss files panel"
-                  onClick={() => setPanelOpen(false)}
-                />
                 <ConversationPanel
                   key={chatId}
                   chatId={chatId}
@@ -1595,6 +1588,9 @@ function Workspace() {
 
 function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
   const [form, setForm] = useState<PublicSettings>();
+  const [logo, setLogo] = useState<string>();
+  const [logoVersion, setLogoVersion] = useState(0);
+  const [processingLogo, setProcessingLogo] = useState(false);
   const [profile, setProfile] = useState('default');
   const [profileName, setProfileName] = useState('');
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -1642,8 +1638,6 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
     'skills',
     'knowledge',
     'library',
-    'excel',
-    'browser',
     'email',
     'scheduled',
     'departments',
@@ -1719,11 +1713,7 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
                 ? 'MCP'
                 : name === 'library'
                   ? 'Knowledge Library'
-                  : name === 'browser'
-                    ? 'Frame for Browser'
-                    : name === 'excel'
-                      ? 'Frame for Excel'
-                      : name[0]!.toUpperCase() + name.slice(1)}
+                  : name[0]!.toUpperCase() + name.slice(1)}
             </button>
           ))}
         </div>
@@ -1777,7 +1767,14 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
                   ...(key || clear ? { apiKey: clear ? '' : key } : {}),
                 };
                 if (tab === 'instructions') {
-                  await api('/admin/instructions', 'PUT', { instructions: form.instructions });
+                  await api('/admin/instructions', 'PUT', {
+                    instructions: form.instructions,
+                    logo,
+                  });
+                  if (logo !== undefined) {
+                    setLogo(undefined);
+                    setLogoVersion((n) => n + 1);
+                  }
                 } else if (profile === 'new') {
                   const created = await api<{ id: string }>('/admin/model-profiles', 'POST', {
                     ...payload,
@@ -1996,6 +1993,14 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
                   Set shared guidance for every project. Project instructions add their own context.
                 </p>
               </div>
+              {visited.has('instructions') && (
+                <LogoPicker
+                  key={logoVersion}
+                  value={logo}
+                  change={setLogo}
+                  loading={setProcessingLogo}
+                />
+              )}
               <label>
                 Organization instructions
                 <textarea
@@ -2006,7 +2011,7 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
               </label>
             </fieldset>
             <div className="button-row settings-actions">
-              <button className="primary" disabled={busy}>
+              <button className="primary" disabled={busy || processingLogo}>
                 Save settings
               </button>
               <button
@@ -2075,22 +2080,6 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
             hidden={tab !== 'email'}
           >
             {visited.has('email') && <EmailSettings />}
-          </div>
-          <section
-            role="tabpanel"
-            id="settings-browser"
-            aria-labelledby="tab-browser"
-            hidden={tab !== 'browser'}
-          >
-            {visited.has('browser') && <BrowserSettings admin />}
-          </section>
-          <div
-            id="settings-excel"
-            role="tabpanel"
-            aria-labelledby="tab-excel"
-            hidden={tab !== 'excel'}
-          >
-            {visited.has('excel') && <ExcelSettings />}
           </div>
           <div
             id="settings-library"

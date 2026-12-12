@@ -51,17 +51,21 @@ export function BrowserControls({
       setBusy(false);
     }
   };
-  if (!state?.enabled && !state?.device) return error ? <p role="alert">{error}</p> : null;
+  if (!state?.device && (!attach || !state?.enabled))
+    return error ? <p role="alert">{error}</p> : null;
+  if (!state) return null;
   const review = state.review;
   return (
     <section className="browser-controls" aria-label="Browser connection">
       <div className="browser-toolbar">
-        <strong>Browser</strong>
-        <span>
-          {state.device
-            ? `${state.device.name} · ${state.connected ? 'Connected' : 'Offline'}`
-            : 'No browser attached'}
-        </span>
+        {state.device && (
+          <>
+            <strong>Browser</strong>
+            <span>
+              {state.device.name} · {state.connected ? 'Connected' : 'Offline'}
+            </span>
+          </>
+        )}
         {attach && (
           <button disabled={busy || running} onClick={() => void act(attach)}>
             Attach current tab
@@ -76,12 +80,6 @@ export function BrowserControls({
           </button>
         )}
       </div>
-      {!state.device && !attach && (
-        <small>
-          Attach a website tab from the Frame Chrome extension. Pair it under Settings → Frame for
-          Browser.
-        </small>
-      )}
       {!!state.tabs.length && (
         <details>
           <summary>

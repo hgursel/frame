@@ -1,0 +1,298 @@
+.empty-chat .welcome h1 {
+  font-size: clamp(26px, 3.2vw, 40px);
+  letter-spacing: -0.038em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.workspace-logo {
+  display: block;
+  max-height: 86px;
+  max-width: min(240px, 62vw);
+  object-fit: contain;
+  margin: 0 auto 24px;
+}
+.workspace-brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 15px;
+  margin: 14px 0 24px;
+}
+.workspace-brand > div:nth-child(2) {
+  flex: 1 1 210px;
+}
+.brand-preview {
+  display: grid;
+  place-items: center;
+  color: var(--subtle);
+  width: 126px;
+  height: 84px;
+  background: var(--panel);
+  border-radius: 10px;
+}
+.brand-preview img {
+  max-width: 110px;
+  max-height: 70px;
+}
+.workspace-brand .muted {
+  font-size: 13px;
+  margin: 5px 0 10px;
+}
+.brand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace-brand .brand-actions .brand-file,
+.brand-actions button {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-weight: 500;
+}
+.brand-file:focus-within {
+  outline: 2px solid var(--accent);
+}
+.brand-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.brand-file:hover {
+  background: var(--hover);
+}
+.directory-head,
+.directory-tools,
+.editor-actions,
+.directory-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.directory-head {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.directory-head h2 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.directory-head small {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 18px;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--subtle);
+  vertical-align: middle;
+}
+.directory-head button,
+.directory-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.directory-tools {
+  margin-bottom: 16px;
+}
+.directory-tools > div {
+  position: relative;
+  flex: 1;
+}
+.directory-tools svg {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  color: var(--subtle);
+}
+.directory-tools input {
+  padding-left: 38px;
+}
+.directory-tools select {
+  width: auto;
+  max-width: 45%;
+}
+.directory-tools :is(select, input) {
+  height: 42px;
+  border-color: var(--line);
+  border-radius: 10px;
+}
+.directory-list {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.directory-list > p {
+  padding: 8px 16px;
+}
+.directory-row {
+  display: grid;
+  grid-template-columns: minmax(145px, 2fr) 0.65fr 1.15fr 1fr 68px;
+  align-items: center;
+  padding: 15px 16px;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.directory-row + .directory-row {
+  border-top: 1px solid var(--line);
+}
+.directory-label {
+  background: var(--panel);
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 550;
+  padding-block: 12px;
+}
+.directory-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex: none;
+  font-weight: 600;
+}
+.directory-person strong {
+  font-size: 14px;
+}
+.directory-person small {
+  color: var(--subtle);
+  font-size: 12px;
+}
+.directory-info {
+  display: block;
+  margin-top: 3px;
+}
+.directory-row button {
+  padding: 7px 10px;
+  border: 0;
+  color: var(--subtle);
+}
+.account-state {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 550;
+  font-size: 12px;
+}
+.account-state.disabled,
+.account-state.pending {
+  background: var(--surface);
+  color: var(--subtle);
+}
+.user-editor {
+  width: min(440px, 94vw);
+  max-height: 88dvh;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 16px 64px #0002;
+}
+.user-editor::backdrop {
+  background: #0c14114d;
+}
+.user-editor .directory-head button {
+  padding: 7px;
+  border: 0;
+}
+.user-editor form label {
+  margin-block: 14px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.user-editor form :is(input, select) {
+  display: block;
+  margin-top: 5px;
+  font-weight: 400;
+}
+.editor-actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+.user-editor details {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.user-editor details button {
+  margin: 6px 0;
+}
+.user-editor summary {
+  cursor: pointer;
+}
+.user-directory {
+  container-type: inline-size;
+}
+@container (max-width:730px) {
+  .directory-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px 13px;
+    padding: 14px;
+  }
+  .directory-label {
+    display: none;
+  }
+  .directory-person {
+    width: 100%;
+  }
+  .directory-row button {
+    margin-left: auto;
+  }
+  .directory-tools {
+    flex-wrap: wrap;
+  }
+  .directory-tools > div {
+    min-width: min(100%, 230px);
+  }
+  .directory-tools select {
+    max-width: 100%;
+  }
+}
+.sql-publication {
+  max-width: 770px;
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  line-height: 1.5;
+}
+.sql-publication .directory-head,
+.sql-publication h3 {
+  margin: 0;
+}
+.sql-publication .directory-head {
+  flex-wrap: wrap;
+}
+.sql-publication p {
+  font-size: 13px;
+  margin: 10px 0;
+}
+.sql-publication .button-row {
+  margin: 12px 0 0;
+}

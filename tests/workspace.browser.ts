@@ -131,7 +131,15 @@ try {
   await expect(page.getByText('Your choices were received.', { exact: true })).toBeVisible();
   assert.equal(requests.length, 2);
   assert(JSON.stringify(requests[1].messages).includes('Keep it concise.'));
+  const chatWidth = () =>
+    page
+      .locator('.conversation')
+      .first()
+      .evaluate((el) => el.clientWidth);
+  const widthBefore = await chatWidth();
   await page.getByRole('button', { name: 'Outputs and sources' }).click();
+  await expect(page.getByRole('dialog', { name: 'Conversation files' })).toBeVisible();
+  assert.equal(await chatWidth(), widthBefore);
   const panel = page.getByRole('complementary', { name: 'Outputs and sources' });
   await expect(panel.getByRole('link', { name: '↓ result.txt' })).toBeVisible();
   await expect(panel.getByText('Only in this conversation')).toBeVisible();

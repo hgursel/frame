@@ -65,9 +65,8 @@ try {
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await openAccountPage(page, 'Admin');
   await page.getByRole('tab', { name: 'Users', exact: true }).click();
-  const admin = page
-    .locator('.auth-card')
-    .filter({ has: page.getByText('admin', { exact: true }) });
+  await page.getByRole('button', { name: 'Edit admin', exact: true }).click();
+  const admin = page.getByRole('dialog', { name: 'Edit user' });
   await admin.getByLabel('Display name', { exact: true }).fill('Hakan Gursel');
   await admin.getByLabel('Email', { exact: true }).fill('admin@example.com');
   await admin.getByRole('button', { name: 'Save profile' }).click();

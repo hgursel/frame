@@ -5,7 +5,7 @@ Frame's Chrome extension connects an employee's browser to their personal Frame 
 ## Enable and install
 
 1. Update Frame and run `npm ci && npm run build`. This also builds `dist/browser-extension/` and `dist/frame-browser.zip`. Start/restart Frame normally.
-2. In **Admin → Frame for Browser**, enable browser capability for all accounts. It is disabled by default.
+2. In **Admin → Plugins → Frame for Browser**, enable browser capability for all accounts. It is disabled by default.
 3. Each project owner enables **Frame for Browser** under **Project settings → Plugins**.
 4. In **Settings → Frame for Browser**, download the extension ZIP and unzip it to a durable folder on Windows.
 5. In Chrome, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the extracted folder containing `manifest.json`. Pin Frame in the toolbar if desired.

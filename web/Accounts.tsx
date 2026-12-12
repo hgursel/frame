@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon.js';
 import { api } from './api.js';
 type User = {
   id: string;
@@ -111,11 +112,6 @@ export function UsersSettings() {
   const self = useUser();
   const [users, setUsers] = useState<User[]>([]);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState('user');
-  const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
   const [notice, setNotice] = useState('');
   const refresh = () => api<User[]>('/admin/users').then(setUsers);
   useEffect(() => {
@@ -129,155 +125,294 @@ export function UsersSettings() {
     void refresh().catch((e) => setNotice(e.message));
     return () => window.removeEventListener('frame-model-profiles', load);
   }, []);
-  const update = async (user: User, body: unknown) => {
+  const [filter, setFilter] = useState('');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<User>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+  const edit = (user?: User) => {
+    setSelected(user);
+    setOpen(true);
+    setError('');
+    setNotice('');
+  };
+  const save = async (body: object) => {
+    setBusy(true);
+    setError('');
     try {
-      await api(`/admin/users/${user.id}`, 'PATCH', body);
-      await refresh();
+      await api(
+        selected ? '/admin/users/' + selected.id : '/admin/users',
+        selected ? 'PATCH' : 'POST',
+        body,
+      );
+      dialog.current?.close();
+      setOpen(false);
+      if (!selected) {
+        setQuery('');
+        setFilter('');
+      }
+      setNotice(
+        selected
+          ? 'Account updated.'
+          : 'Account created. Share the username and temporary password with the user.',
+      );
       window.dispatchEvent(new Event('frame-profile-updated'));
-      setNotice('Account updated.');
+      await refresh().catch(() => setNotice('Saved. Reopen Users to reload the list.'));
     } catch (e) {
-      setNotice((e as Error).message);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
+  const shown = users.filter(
+    (u) =>
+      (!filter ||
+        (filter === 'disabled'
+          ? u.disabled
+          : filter === 'active'
+            ? !u.disabled
+            : u.role === filter)) &&
+      [u.username, u.email, u.displayName].some((s) =>
+        s.toLowerCase().includes(query.trim().toLowerCase()),
+      ),
+  );
   return (
-    <section>
-      <h2>Users</h2>
-      <p>
-        Create local accounts. New users must change their temporary password before opening their
-        workspace.
-      </p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await api('/admin/users', 'POST', { username, password, role, displayName, email });
-            setUsername('');
-            setDisplayName('');
-            setEmail('');
-            setPassword('');
-            await refresh();
-            setNotice('Account created. Share the username and temporary password with the user.');
-          } catch (e) {
-            setNotice((e as Error).message);
-          }
-        }}
-      >
-        <label>
-          Username
+    <section className="user-directory">
+      <div className="directory-head">
+        <h2>
+          Users <small>{users.length}</small>
+        </h2>
+        <button className="primary" onClick={() => edit()}>
+          <Icon name="plus" /> Add user
+        </button>
+      </div>
+      <div className="directory-tools">
+        <div>
+          <Icon name="search" />
           <input
-            required
-            pattern="[a-zA-Z0-9_.-]+"
-            value={username}
-            autoComplete="off"
-            onChange={(e) => setUsername(e.target.value)}
+            type="search"
+            aria-label="Search users"
+            placeholder="Search name, username or email"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
-        </label>
-        <label>
-          Display name
-          <input
-            maxLength={120}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-        </label>
-        <label>
-          Email
-          <input
-            type="email"
-            maxLength={254}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
-        <label>
-          Temporary password
-          <input
-            required
-            type="password"
-            minLength={12}
-            maxLength={256}
-            value={password}
-            autoComplete="new-password"
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          Role
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="user">User</option>
-            <option value="admin">Administrator</option>
-          </select>
-        </label>
-        <button className="primary">Create account</button>
-      </form>
-      <p role="status">{notice}</p>
-      {users.map((u) => (
-        <article className="auth-card" key={u.id}>
-          <strong>{u.username}</strong> · {u.role} · {u.disabled ? 'Disabled' : 'Active'}
-          {u.mustChangePassword ? ' · Password change required' : ''}
+        </div>
+        <select
+          aria-label="Filter users"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="">All users</option>
+          <option value="admin">Administrators</option>
+          <option value="active">Active</option>
+          <option value="disabled">Disabled</option>
+        </select>
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      <div className="directory-list">
+        <div className="directory-row directory-label">
+          <span>Account</span>
+          <span>Role</span>
+          <span>Model server</span>
+          <span>Status</span>
+          <span />
+        </div>
+        {shown.map((u) => (
+          <div className="directory-row" key={u.id}>
+            <div className="directory-person">
+              <span aria-hidden="true" className="directory-avatar">
+                {(u.displayName || u.username)
+                  .trim()
+                  .split(/\s+/)
+                  .filter((_, i, parts) => i === 0 || i === parts.length - 1)
+                  .map((s) => Array.from(s)[0])
+                  .join('')
+                  .toUpperCase()}
+              </span>
+              <div>
+                <strong>
+                  {u.displayName || u.username}
+                  {self?.id === u.id && ' (you)'}
+                </strong>
+                <small className="directory-info">
+                  {u.displayName ? '@' + u.username : ''}
+                  {u.email ? (u.displayName ? ' · ' : '') + u.email : ''}
+                </small>
+              </div>
+            </div>
+            <span>{u.role === 'admin' ? 'Admin' : 'User'}</span>
+            <span>
+              {profiles.find((p) => p.id === u.modelProfileId)?.name || 'Workspace default'}
+            </span>
+            <span>
+              <span
+                className={
+                  'account-state ' +
+                  (u.disabled ? 'disabled' : u.mustChangePassword ? 'pending' : '')
+                }
+              >
+                {u.disabled ? 'Disabled' : u.mustChangePassword ? 'Setup pending' : 'Active'}
+              </span>
+            </span>
+            <button aria-label={'Edit ' + u.username} onClick={() => edit(u)}>
+              <Icon name="edit" size={15} /> Edit
+            </button>
+          </div>
+        ))}
+        {!shown.length && <p className="muted">No matching accounts.</p>}
+      </div>
+      {open && (
+        <dialog
+          className="user-editor"
+          aria-label={selected ? 'Edit user' : 'Add user'}
+          ref={dialog}
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+          }}
+          onClose={() => setOpen(false)}
+        >
+          <div className="directory-head">
+            <h2>{selected ? 'Edit ' + selected.username : 'Add user'}</h2>
+            <button
+              aria-label="Close user editor"
+              disabled={busy}
+              onClick={() => dialog.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
           <form
-            key={`${u.displayName}:${u.email}:${u.modelProfileId}`}
             onSubmit={(e) => {
               e.preventDefault();
               const data = new FormData(e.currentTarget);
-              void update(u, {
+              void save({
                 displayName: data.get('displayName'),
                 email: data.get('email'),
-                modelProfileId: data.get('modelProfileId') || null,
+                ...(selected
+                  ? { modelProfileId: data.get('modelProfileId') || null }
+                  : {
+                      username: data.get('username'),
+                      role: data.get('role'),
+                      password: data.get('password'),
+                    }),
               });
             }}
           >
+            {!selected && (
+              <label>
+                Username
+                <input
+                  name="username"
+                  required
+                  maxLength={64}
+                  pattern="[a-zA-Z0-9_.\-]+"
+                  autoComplete="off"
+                />
+              </label>
+            )}
             <label>
               Display name
-              <input name="displayName" maxLength={120} defaultValue={u.displayName} />
+              <input name="displayName" maxLength={120} defaultValue={selected?.displayName} />
             </label>
             <label>
               Email
-              <input name="email" type="email" maxLength={254} defaultValue={u.email} />
+              <input name="email" type="email" maxLength={254} defaultValue={selected?.email} />
             </label>
-            <label>
-              LLM server
-              <select name="modelProfileId" defaultValue={u.modelProfileId || ''}>
-                <option value="">Workspace default</option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button>Save profile</button>
-          </form>
-          {u.id !== self?.id && (
-            <div>
-              <button onClick={() => void update(u, { disabled: !u.disabled })}>
-                {u.disabled ? 'Enable' : 'Disable'} account
+            {selected ? (
+              <label>
+                LLM server
+                <select name="modelProfileId" defaultValue={selected.modelProfileId || ''}>
+                  <option value="">Workspace default</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <>
+                <label>
+                  Role
+                  <select name="role">
+                    <option value="user">User</option>
+                    <option value="admin">Administrator</option>
+                  </select>
+                </label>
+                <label>
+                  Temporary password
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={256}
+                    autoComplete="new-password"
+                  />
+                </label>
+                <small className="muted">
+                  Use at least 12 characters. The user must change this password at first sign-in.
+                </small>
+              </>
+            )}
+            <div className="editor-actions">
+              <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>
+                Cancel
               </button>
+              <button className="primary" disabled={busy}>
+                {selected ? 'Save profile' : 'Create account'}
+              </button>
+            </div>
+          </form>
+          {selected && selected.id !== self?.id && (
+            <details>
+              <summary>Account access</summary>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const form = e.currentTarget;
-                  const data = new FormData(form);
-                  void update(u, { password: data.get('password') }).then(() => form.reset());
+                  void save({ password: new FormData(e.currentTarget).get('password') });
                 }}
               >
                 <label>
                   Reset password
                   <input
-                    name="password"
                     type="password"
+                    name="password"
                     autoComplete="new-password"
                     minLength={12}
                     maxLength={256}
                     required
                   />
                 </label>
-                <button>Set temporary password</button>
+                <button disabled={busy}>Set temporary password</button>
               </form>
-            </div>
+              <button
+                className={selected.disabled ? '' : 'danger'}
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    selected.disabled ||
+                    confirm('Disable ' + selected.username + ' and sign them out?')
+                  )
+                    void save({ disabled: !selected.disabled });
+                }}
+              >
+                {selected.disabled ? 'Enable' : 'Disable'} account
+              </button>
+            </details>
           )}
-        </article>
-      ))}
+        </dialog>
+      )}
     </section>
   );
 }
