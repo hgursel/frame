@@ -150,7 +150,9 @@ The registered-script plugin with per-operation JSON inputs, approvals, and `.en
 - Bubblewrap isolation for arbitrary file/shell tools with unrestricted networking; fail closed without supported namespaces.
 - OpenAI-compatible endpoint/model settings with optional authentication, context/output budgets, concurrency, image and tool capability switches.
 - Automated cross-owner API, migration, streaming/queue and cancellation tests. Successful sandbox execution, real backend performance, SQL login privileges, and real Excel remain deployment acceptance checks.
-- Deferred: sharing/collaboration, SSO, audit/retention policies, per-user quotas, and network allowlists. Nightly maintenance remains present and is not redesigned.
+- Implemented read-only departmental publications with explicit project attachment, section retrieval and revision-checked source links. Added cross-project title search, editable workflow templates and local aggregate run diagnostics.
+- Pending validation includes production model behavior under concurrent load, citation accuracy on natural-language tasks and comparison with optional local semantic retrieval.
+- Deferred: collaborative project editing, SSO, audit/retention policies, per-user quotas, and network allowlists. Nightly maintenance remains present and is not redesigned.
 
 ## Acceptance checklist for the first real machine
 

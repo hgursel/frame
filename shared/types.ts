@@ -84,7 +84,7 @@ export type ChatUpdate = Omit<ChatSnapshot, 'messages' | 'streaming'> & {
 };
 /** Project knowledge sent to the worker. Page text stays in the parent and is read on demand. */
 export type KnowledgeEntry = NonNullable<WorkerInput['knowledge']>[number];
-export type KnowledgePage = KnowledgeEntry & { text: string };
+export type KnowledgePage = KnowledgeEntry & { text: string; projectId?: string };
 export interface ChatMetrics {
   context: {
     tokens: number | null;
@@ -127,6 +127,8 @@ export interface WorkerInput {
       verified: boolean;
       truncated: boolean;
       method: boolean;
+      citationUrl?: string;
+      offset?: number;
       library?: LibraryReference;
     }[];
     schema: { id: string; name: string; text: string; truncated: boolean }[];
@@ -158,6 +160,7 @@ export interface WorkerInput {
     description?: string;
     tags?: string[];
     aliases?: string[];
+    department?: { version: number; publishedAt: string; expires: string | null };
     verified?: boolean;
     method?: boolean;
     library?: LibraryReference;
@@ -182,6 +185,7 @@ export interface DocumentRuntimeStatus {
   message: string;
 }
 export type WorkerOutput =
+  | { type: 'first_text' }
   | { type: 'plugin_call'; id: string; action: string; args: unknown }
   | {
       type: 'snapshot';

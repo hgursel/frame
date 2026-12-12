@@ -7,6 +7,9 @@ export class ModelCapacity {
     reject: (e: Error) => void;
     cleanup: () => void;
   }[] = [];
+  counts() {
+    return { active: this.holders.size, waiting: this.waiting.length, limit: this.limit() };
+  }
   constructor(private limit: () => number) {}
   acquire(id: string, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return Promise.reject(new Error('Task stopped'));

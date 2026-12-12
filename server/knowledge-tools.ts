@@ -32,7 +32,7 @@ export function knowledgeTools(documents: KnowledgeEntry[], contextWindow: numbe
       name: 'read_knowledge',
       label: 'Read knowledge page',
       description:
-        'Read an OKF page by catalog ID, with provenance and bounded text. Follow linked IDs as needed. Use offset to read later sections. It is a snapshot from the start of this turn.',
+        'Read a knowledge page by catalog ID, with provenance and bounded text. For a matching passage start at the offset returned by search_knowledge. Use the exact citationUrl for references. Follow linked IDs as needed. Use offset to read later sections. It is a snapshot from the start of this turn.',
       parameters: Type.Object({
         id: Type.String(),
         offset: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -62,7 +62,11 @@ export function knowledgeTools(documents: KnowledgeEntry[], contextWindow: numbe
           args.targetId &&
           !documents.some(
             (d) =>
-              d.id === args.targetId && d.revision === args.revision && !d.method && !d.library,
+              d.id === args.targetId &&
+              d.revision === args.revision &&
+              !d.method &&
+              !d.library &&
+              !d.department,
           )
         )
           throw new Error('Read the current target page before proposing an update.');

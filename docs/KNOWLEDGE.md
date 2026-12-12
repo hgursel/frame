@@ -15,6 +15,21 @@ The model can find saved pages in subsequent turns and other conversations in th
 
 Manual saves work the same in SQL and other conversations. Use **Save to knowledge** on an assistant response or **Save useful result** on a tool result, then edit the title and full Markdown before creating or updating a page. Recipes, explanations, queries, and explicitly selected results can be saved. Automatic knowledge maintenance still excludes SQL results and learns parameterized query templates only.
 
+## Department publications
+
+1. In **Admin → Departments**, create a department and select members. Administrators manage publications separately from private projects. Admins who want to attach a department to their own project must also be members.
+2. Select **New page**. Enter a title and plain text or Markdown up to 120,000 UTF-8 bytes. Use headings for procedures and exceptions. An optional expiry date is inclusive through that day in UTC.
+3. Members choose **Project settings → Knowledge & Library → Use in project**. Review the active pages by clicking their titles. This opts the project into future publications and revisions, including use in scheduled tasks and Excel. Review scheduled recipients and tool permissions before attaching sensitive materials.
+4. Use **Review & edit** to replace the current publication. Version numbers increase and stale edits are rejected. Only the current publication is retained in the active catalog. Unpublish all pages before deleting a department.
+
+Department content stays separate from the project's editable wiki and OKF export. Removing a member detaches all of their projects. Detachment, expiry and unpublishing block new retrieval and invalidate source links. Already supplied model context, chat history, saved notes, generated files and deliveries can retain information. Revocation cannot retract those copies.
+
+## Passage retrieval and citations
+
+Frame scores local word matches, titles, tags, aliases, descriptions, headings and a small set of English workplace synonyms. It keeps nested sections together when possible and uses overlapping windows for long unstructured text. No embedding service is required. The initial reference pack contains up to three pages, up to 4,500 characters per excerpt, within the existing context budget. Search results include a suggested character offset for further reading.
+
+When the model cites a supplied passage, click the link in Frame to see the exact text and range. Links check the project owner and current content fingerprint. Changed or inaccessible passages show an unavailable message. Reference links in activity show what Frame supplied to the model. A citation still needs human verification. Retrieval tests with the 36 starter packs cover exact headings and do not measure real model accuracy.
+
 ## Reading and removing content
 
 Chat and knowledge share Markdown rendering for tables, task lists, fenced code with copying, and Mermaid diagrams. Diagrams render locally after a streamed response finishes; use **Expand diagram** for a larger view. Invalid or unsupported diagram content shows its source instead. External images, diagram configuration directives, and interactive diagram links are disabled; Mermaid source is limited to 20,000 characters.

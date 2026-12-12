@@ -2,6 +2,7 @@ import { McpService, McpRun } from './mcp/service.js';
 import type { Browsers } from './browser/service.js';
 import type { Scheduled } from './scheduled.js';
 import type { Email } from './email.js';
+import { Diagnostics, type RunSample } from './diagnostics.js';
 import { ModelCapacity } from './model-capacity.js';
 import { mkdirSync } from 'node:fs';
 import type { Knowledge } from './knowledge.js';
@@ -49,6 +50,15 @@ type ActiveRun = {
   pluginAbort: AbortController;
 };
 export class Runner extends EventEmitter {
+  readonly diagnostics = new Diagnostics();
+  diagnosticsSnapshot() {
+    const queues = [...this.queues.values()].map((q) => q.capacity.counts());
+    return {
+      ...this.diagnostics.summary(),
+      active: queues.reduce((n, q) => n + q.active, 0),
+      waiting: queues.reduce((n, q) => n + q.waiting, 0),
+    };
+  }
   private queues = new Map<string, { capacity: ModelCapacity; limit: number }>();
   capacityFor(settings: ReturnType<Store['settings']>) {
     let queue = this.queues.get(settings.baseUrl);
@@ -67,6 +77,7 @@ export class Runner extends EventEmitter {
     return this.capacityFor(this.store.settings());
   }
   browser?: Browsers;
+  departmentPages?: (project: string) => KnowledgePage[];
   mcp?: McpService;
   excel?: ExcelSessions;
   email?: Email;
@@ -327,9 +338,8 @@ export class Runner extends EventEmitter {
     };
     active.snapshot.memory =
       reference?.pages
-        .filter((p) => p.method || p.library)
-        .map((p) => ({ id: p.id, title: p.title, ...(p.library ? { url: p.library.url } : {}) })) ||
-      [];
+        .filter((p) => p.method || p.library || p.citationUrl)
+        .map((p) => ({ id: p.id, title: p.title, url: p.citationUrl || p.library?.url })) || [];
     if (!conversation.incognito)
       this.store.setMeta(`memory:${id}`, JSON.stringify(active.snapshot.memory));
     const mcp =
@@ -343,6 +353,20 @@ export class Runner extends EventEmitter {
           )
         : undefined;
     this.active.set(id, active);
+    const started = performance.now();
+    const sample: RunSample = {
+      profile: profileName,
+      model: settings.modelId,
+      scheduled: !!scheduledTask,
+      status: 'running',
+      duration: 0,
+      queue: 0,
+      requests: 0,
+      sql: 0,
+      mcp: 0,
+      reports: 0,
+      toolErrors: 0,
+    };
     let completed = false;
     let error: string | undefined;
     const deadline = new RunDeadline(() => {
@@ -351,6 +375,10 @@ export class Runner extends EventEmitter {
     });
     child.on('message', (event: WorkerOutput) => {
       if (this.active.get(id) !== active) return;
+      if (event.type === 'first_text') {
+        sample.firstText ??= performance.now() - started;
+        return;
+      }
       if (event.type === 'ephemeral_session') {
         if (conversation.incognito)
           this.ephemeral.set(id, { ...this.ephemeral.get(id), entries: event.entries });
@@ -358,6 +386,15 @@ export class Runner extends EventEmitter {
       }
       if (active.stopRequested) return;
       if (event.type === 'plugin_call') {
+        const tracked =
+          event.action === 'mcp_call'
+            ? 'mcp'
+            : event.action === 'query'
+              ? 'sql'
+              : event.action === 'reports_create'
+                ? 'reports'
+                : undefined;
+        if (tracked) sample[tracked]++;
         void Promise.resolve()
           .then<unknown>(() => {
             if (active.stopRequested) throw new Error('Task stopped.');
@@ -415,19 +452,26 @@ export class Runner extends EventEmitter {
             )
               throw new Error('This action is unavailable in unattended tasks.');
             if (event.action === 'model_acquire') {
+              sample.requests++;
+              const waitingSince = performance.now();
               active.queued = true;
               active.snapshot.status = 'Queued for model';
               this.emit(id);
-              return capacity.acquire(runId, active.pluginAbort.signal).then(() => {
-                if (active.stopRequested) {
-                  capacity.release(runId);
-                  throw new Error('Task stopped');
-                }
-                active.queued = false;
-                active.snapshot.status = 'Waiting for model';
-                this.emit(id);
-                return { ok: true };
-              });
+              return capacity
+                .acquire(runId, active.pluginAbort.signal)
+                .finally(() => {
+                  sample.queue += performance.now() - waitingSince;
+                })
+                .then(() => {
+                  if (active.stopRequested) {
+                    capacity.release(runId);
+                    throw new Error('Task stopped');
+                  }
+                  active.queued = false;
+                  active.snapshot.status = 'Waiting for model';
+                  this.emit(id);
+                  return { ok: true };
+                });
             }
             if (event.action === 'model_release') {
               capacity.release(runId);
@@ -513,10 +557,18 @@ export class Runner extends EventEmitter {
                 truncated: doc.truncated,
               }));
             }
-            if (event.action === 'knowledge_search')
-              return searchKnowledge(active.knowledge, event.args);
-            if (event.action === 'knowledge_read')
-              return readKnowledge(active.knowledge, event.args, settings.contextWindow);
+            if (event.action === 'knowledge_search' || event.action === 'knowledge_read') {
+              // A revoked or replaced publication cannot be read from an older turn snapshot.
+              const accessible = new Map(
+                this.departmentPages?.(project.id).map((p) => [p.id, p.revision]),
+              );
+              const catalog = active.knowledge.filter(
+                (p) => !p.department || accessible.get(p.id) === p.revision,
+              );
+              return event.action === 'knowledge_search'
+                ? searchKnowledge(catalog, event.args)
+                : readKnowledge(catalog, event.args, settings.contextWindow);
+            }
             if (event.action === 'reports_sources' && this.reports)
               return this.reports.sources(id, event.args);
             if (event.action === 'reports_create' && this.reports)
@@ -548,6 +600,7 @@ export class Runner extends EventEmitter {
                 child.send({ type: 'plugin_result', id: event.id, result }, () => {});
             },
             (error) => {
+              if (tracked) sample.toolErrors++;
               if (child.connected && this.active.get(id) === active && !active.stopRequested)
                 child.send(
                   {
@@ -617,6 +670,17 @@ export class Runner extends EventEmitter {
             error,
           },
         });
+      if (!conversation.incognito && operation === 'prompt') {
+        const metrics = active.snapshot.metrics;
+        const tokens = metrics?.context.tokens;
+        this.diagnostics.record({
+          ...sample,
+          status,
+          duration: performance.now() - started,
+          context: tokens == null ? undefined : (100 * tokens) / settings.contextWindow,
+          speed: metrics?.generation?.tokensPerSecond ?? undefined,
+        });
+      }
       if (active.snapshot.metrics && !conversation.incognito)
         this.store.setMeta(
           `metrics:${id}`,

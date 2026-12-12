@@ -28,6 +28,14 @@ There is one active response per conversation and no per-user conversation limit
 
 Knowledge maintenance remains installed with its existing scheduling/settings; it is not redesigned or removed. Its management view is admin-only and filters project content to the current owner.
 
+## Local diagnostics
+
+**Admin → Diagnostics** shows a snapshot. Use **Refresh** to update it. Live counts cover all model capacity holders and waiters, including background jobs. The in-memory history covers the last 500 finished non-incognito prompt runs across the installation since startup. It excludes standalone compactions and background maintenance. The dashboard groups by profile name and model ID, with no prompt bodies, user identifiers, SQL statements, tool arguments or outputs in its samples.
+
+First text measures time from run dispatch to the first streamed text delta, including earlier waits and tools. Queue time sums permit waits during a run. Run duration includes tool and human waits. The 95th percentile uses only available measurements. Context and mean tokens per second use final reported metrics and may be estimates. SQL, MCP and PDF counters track attempted calls and rejected requests. A successful call does not establish answer quality.
+
+For deployment acceptance, repeat a set of de-identified, representative prompts at 1, 6 and 10 simultaneous users against each configured server. Keep context, model and workload fixed for comparisons. Check retrieved passages and answer accuracy separately, including missing evidence, approved lookup tools and cancellation. Use a disposable environment for SQL and scheduled report delivery tests.
+
 ## Validate before inviting users
 
 Run `npm run check`, `npm test`, `npm run build`, and `npm run test:multiuser-ui`. The suite tests ownership across project/conversation/Excel routes, migration, resets/disabling, queue ordering, same-project concurrency, independent cancellation, and logout survival using mock OpenAI-compatible endpoints. The sandbox integration test explicitly skips when namespaces are unavailable; a skip does not prove successful isolation on that host.
