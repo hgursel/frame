@@ -138,10 +138,11 @@
   flex-direction: column;
 }
 .chat-layout.empty-chat {
-  justify-content: center;
   overflow-y: auto;
 }
+/* Center the greeting and composer together above the optional footer logo. */
 .empty-chat .conversation {
+  margin-top: auto;
   flex: 0 0 auto;
   overflow: visible;
 }
@@ -155,6 +156,8 @@
   margin: 0 0 20px;
 }
 .empty-chat .composer-area {
+  margin-bottom: auto;
+  flex: none;
   padding-top: 0;
 }
 .composer-footer .send {

@@ -1,6 +1,6 @@
 import { DepartmentAdmin, DepartmentAccess } from './Departments.js';
 import { DiagnosticsPanel } from './Diagnostics.js';
-import { Welcome, LogoPicker } from './WorkspaceBrand.js';
+import { NewChatLogo, LogoPicker } from './WorkspaceBrand.js';
 import { WorkflowPicker } from './Workflows.js';
 import { Icon } from './Icon.js';
 import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './ChatLayout.js';
@@ -430,6 +430,12 @@ function Workspace() {
       setRestoring(false);
     }
   }
+  // A saved conversation also has an empty snapshot until its history loads.
+  const isNewChat =
+    (!chatId || loadedChatId === chatId) &&
+    !snapshot.messages.length &&
+    !snapshot.running &&
+    !sending;
   const canChangePrivacy =
     !!projectId &&
     !switchingPrivacy &&
@@ -1128,9 +1134,7 @@ function Workspace() {
           />
         ) : (
           <div className="chat-workspace">
-            <div
-              className={`chat-layout ${!snapshot.messages.length && !snapshot.running && !sending ? 'empty-chat' : ''}`}
-            >
+            <div className={`chat-layout ${isNewChat ? 'empty-chat' : ''}`}>
               <section
                 className="conversation"
                 aria-label="Conversation"
@@ -1161,9 +1165,11 @@ function Workspace() {
                       </button>
                     </div>
                   )}
-                  {!snapshot.messages.length && !snapshot.running && (
+                  {isNewChat && (
                     <div className="welcome">
-                      <Welcome key={chatId} firstName={nameParts[0] || ''} />
+                      <h1>
+                        Hi <span>{nameParts[0]}</span>
+                      </h1>
                       {!settings?.modelId && user?.role === 'admin' && (
                         <button className="setup-link" onClick={() => setPage('admin')}>
                           Configure the model connection →
@@ -1542,6 +1548,7 @@ function Workspace() {
                   Frame can make mistakes. Review important answers and tool actions.
                 </p>
               </div>
+              {isNewChat && <NewChatLogo />}
             </div>
             {panelOpen && (
               <>

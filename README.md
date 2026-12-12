@@ -46,7 +46,7 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 - **Monitor local performance.** Open **Admin → Diagnostics** for queue depth, latency, context usage, throughput and tool counts. [Measurement details](docs/MULTIUSER.md#local-diagnostics)
 
 - **Answer focused questions.** Frame can ask up to four questions with choices and custom answers, then continue from your response.
-- **Personalize new chats.** New conversations rotate friendly first-name greetings. Add a centered logo in **Admin → Instructions → Workspace instructions**.
+- **Personalize new chats.** New chats greet users by first name. Add a centered logo below the disclaimer in **Admin → Instructions → Workspace instructions**.
 - **Find files in one place.** Open **Files** for conversation Sources and generated Outputs in a compact dialog that keeps the chat width unchanged.
 - **Schedule work from chat.** Review and activate one-time or recurring tasks, then manage them under **Scheduled Tasks** in the account menu at the bottom left. Use the originating project's enabled skills and file/Python tools, run read-only SQL analyses, generate reports, and send approved internal emails while offline. Results stay in Scheduled Tasks. [Set up scheduled tasks →](docs/SCHEDULED.md)
 - **Give longer tasks time.** Runs allow 60 minutes of execution, pausing the timer while waiting for question answers.

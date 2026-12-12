@@ -25,7 +25,7 @@ Implemented: local endpoint setup, administrator sign-in, managed projects, chat
 - Project document uploads, preserved sources, bounded PDF/DOCX extraction, Markdown notes and revision history.
 - OKF 0.2 concept files, provenance, cross-links, index/log, and bundle import/export with preview, duplicate skipping, preserved revisions, and rollback.
 - Internal SMTP email with approved domains, editable human-confirmed drafts, shared Markdown/HTML preview and delivery with plain-text alternatives for interactive and scheduled emails, generated-output attachments, persistent send status and duplicate protection; admin-managed display names and email profiles.
-- Rotating first-name greetings, optional workspace logo, compact Files dialog, searchable Users list and separate user editors. Excel and Browser administration are under Plugins.
+- First-name greetings, optional new-chat footer logo, compact Files dialog, searchable Users list and separate user editors. Excel and Browser administration are under Plugins.
 - Wide project/admin settings with category navigation, collapsed library references, sidebar username, built-in File/Python tools, opt-in Excel for new projects, admin-only skills, and a private Arena project for each new account.
 - Conversation knowledge search/read, model draft proposals, and reviewed saves/updates from useful answers and tool results.
 - Explicit Python environment installation, tested PDF/DOCX generation, and completed-artifact publication.
@@ -79,7 +79,7 @@ Implemented: local endpoint setup, administrator sign-in, managed projects, chat
 
 - Project list capped at four visible rows with independent scrolling; account menu for Scheduled Tasks, Settings, Admin, and Sign Out. Frame logo opens a blank chat in the current project without adding an empty history entry.
 - Sidebar project/conversation action menus with confirmed deletion and scoped file/database cleanup; conversation deletion preserves shared knowledge.
-- Centered empty-chat composer, “Your knowledge. Your infrastructure.”, context controls beneath the composer, and friendly tool labels.
+- Centered empty-chat composer, green first name in the greeting, context controls beneath the composer, and friendly tool labels.
 - Automatic SQL CSV exports appear only through their query result’s download link; conversation file cards show other deliverables, including ordinary CSV reports. Existing exports are retained and filtered by persisted SQL operation IDs.
 - 60-minute task deadline (paused while awaiting structured question answers); completed SQL knowledge jobs show completion instead of their last processing phase.
 - Deferred: adjustable per-project task limits and engine-specific prompt-processing percentages.

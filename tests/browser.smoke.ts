@@ -138,9 +138,12 @@ try {
   await page.getByLabel('Setup token').fill('browser-test-bootstrap');
   await page.getByLabel('Password').fill('browser-test-password');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await page
-    .getByRole('heading', { name: /^((Hi|Welcome back), admin|Ready to get started, admin[?])$/i })
-    .waitFor();
+  await page.getByRole('heading', { name: 'Hi admin', exact: true }).waitFor();
+  await expect(page.locator('.workspace-logo')).toHaveCount(0);
+  store.setMeta(
+    'workspace-logo',
+    await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]!),
+  );
   await page.getByRole('button', { name: 'Configure the model connection' }).click();
   await page
     .getByLabel('Endpoint URL')
@@ -195,6 +198,7 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   assert.equal(await page.locator('.model-pill, .suggestions, .composer-hint').count(), 0);
   await expect(page.locator('.empty-chat .composer')).toBeVisible();
+  await expect(page.locator('.workspace-logo')).toBeVisible();
   await expect(page.locator('.composer-metrics .context-control')).toBeVisible();
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Review our migration plan.');
   if (process.env.FRAME_SCREENSHOT)
@@ -212,6 +216,7 @@ try {
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Draft for the next turn');
   const thinking = page.locator('.activity-running');
   await thinking.waitFor();
+  await expect(page.locator('.workspace-logo, .welcome')).toHaveCount(0);
   await expect(thinking.getByLabel('Model thinking')).toContainText(
     'Reading the maintenance source.',
   );

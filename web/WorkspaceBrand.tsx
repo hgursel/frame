@@ -2,25 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { Icon } from './Icon.js';
 
-const greetings = ['Welcome back', 'Hi', 'Ready to get started'];
-const greetingKey = 'frame-next-greeting';
-
-export function Welcome({ firstName }: { firstName: string }) {
-  const [index] = useState(() => {
-    try {
-      const n = Number(sessionStorage.getItem(greetingKey));
-      return Number.isInteger(n) && n >= 0 && n < greetings.length ? n : 0;
-    } catch {
-      return 0;
-    }
-  });
+export function NewChatLogo() {
   const [logo, setLogo] = useState('');
   useEffect(() => {
-    try {
-      sessionStorage.setItem(greetingKey, String((index + 1) % greetings.length));
-    } catch {
-      // A blocked storage preference should never prevent starting a conversation.
-    }
     let active = true;
     void api<{ logo: string }>('/workspace-logo')
       .then((data) => {
@@ -30,19 +14,10 @@ export function Welcome({ firstName }: { firstName: string }) {
     return () => {
       active = false;
     };
-  }, [index]);
-  return (
-    <>
-      {logo && (
-        <img className="workspace-logo" src={'data:image/png;base64,' + logo} alt="Company logo" />
-      )}
-      <h1>
-        {greetings[index]}
-        {firstName ? ', ' + firstName : ''}
-        {index === 2 ? '?' : ''}
-      </h1>
-    </>
-  );
+  }, []);
+  return logo ? (
+    <img className="workspace-logo" src={'data:image/png;base64,' + logo} alt="Company logo" />
+  ) : null;
 }
 
 export function LogoPicker({
@@ -110,7 +85,7 @@ export function LogoPicker({
       <div>
         <strong>Company logo</strong>
         <p className="muted">
-          Centered above the greeting in new chats. PNG, JPEG or WebP up to 5 MiB.
+          Centered below the disclaimer on new chats only. PNG, JPEG or WebP up to 5 MiB.
         </p>
         <div className="brand-actions">
           <label className="brand-file">
