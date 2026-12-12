@@ -101,31 +101,42 @@ try {
   await alice.getByLabel('New password').fill('alice-browser-password');
   await alice.getByRole('button', { name: 'Change password' }).click();
   await expect(alice.getByRole('button', { name: 'Account menu' })).toBeVisible();
-  await expect(
-    alice.getByRole('heading', {
-      name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/,
-    }),
-  ).toBeVisible();
-  await expect(alice.getByAltText('Company logo', { exact: true })).toBeVisible();
-  const greeting = alice.locator('.welcome h1');
-  const firstGreeting = await greeting.innerText();
+  const checkWelcome = async (page: typeof alice) => {
+    const heading = page.getByRole('heading', { name: 'Hi Alice', exact: true });
+    await expect(heading).toBeVisible();
+    const name = heading.locator('span');
+    await expect(name).toHaveText('Alice');
+    const accent = await heading.evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent)';
+      el.appendChild(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    await expect(name).toHaveCSS('color', accent);
+    await expect(heading).not.toHaveCSS('color', accent);
+    const logo = page.getByAltText('Company logo', { exact: true });
+    await expect(logo).toBeInViewport();
+    await expect.poll(() => logo.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(720);
+    const mark = await logo.boundingBox();
+    const note = await page.locator('.composer-area .footnote').boundingBox();
+    const layout = await page.locator('.chat-layout').boundingBox();
+    assert(
+      mark &&
+        note &&
+        layout &&
+        mark.y >= note.y + note.height &&
+        Math.abs(mark.x + mark.width / 2 - note.x - note.width / 2) < 1 &&
+        Math.abs(layout.y + layout.height - mark.y - mark.height - 24) < 1,
+    );
+  };
+  await checkWelcome(alice);
   await alice.getByRole('button', { name: 'New conversation', exact: true }).click();
-  await expect(greeting).not.toHaveText(firstGreeting);
-  const rendered = alice.getByAltText('Company logo', { exact: true });
-  await expect(rendered).toBeVisible();
-  await expect
-    .poll(() => rendered.evaluate((el) => (el as HTMLImageElement).naturalWidth))
-    .toBe(720);
-  const mark = await rendered.boundingBox();
-  const heading = await greeting.boundingBox();
-  assert(
-    mark &&
-      heading &&
-      mark.y + mark.height <= heading.y &&
-      Math.abs(mark.x + mark.width / 2 - heading.x - heading.width / 2) < 1,
-  );
+  await checkWelcome(alice);
   await alice.screenshot({ path: '/tmp/frame-greeting.png' });
   await openAccountPage(alice, 'Settings');
+  await expect(alice.locator('.workspace-logo')).toHaveCount(0);
   await expect(alice.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await expect(alice.getByRole('tab', { name: 'Model', exact: true })).toHaveCount(0);
   // Appearance stays local to each browser and reacts to system changes while open.
@@ -161,9 +172,7 @@ try {
   await expect(menu).toHaveCount(0);
   await expect(accountMenu).toBeFocused();
   await accountMenu.click();
-  await alice
-    .getByRole('heading', { name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/i })
-    .click();
+  await alice.getByRole('heading', { name: 'Hi Alice', exact: true }).click();
   await expect(menu).toHaveCount(0);
 
   // Exercise creation through the interface, then compare both signed-in contexts.
@@ -314,7 +323,8 @@ try {
   );
   await expect(
     alice.getByRole('heading', {
-      name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/i,
+      name: 'Hi Alice',
+      exact: true,
     }),
   ).toBeVisible();
   // Touch users can open the same menu and navigate without hover.
@@ -327,6 +337,7 @@ try {
   await touch.goto(origin);
   await touch.getByRole('button', { name: 'Outputs and sources', exact: true }).waitFor();
   await checkHeader(touch);
+  await checkWelcome(touch);
   await touch.screenshot({ path: '/tmp/frame-chat-actions-mobile.png' });
   await touch.getByRole('button', { name: 'Toggle navigation' }).tap();
   await expect(touch.getByRole('button', { name: 'Account menu' })).toHaveCSS('opacity', '1');

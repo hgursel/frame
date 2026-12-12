@@ -5,12 +5,16 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.empty-chat .welcome h1 span {
+  color: var(--accent);
+}
 .workspace-logo {
+  flex: none;
   display: block;
-  max-height: 86px;
+  max-height: 64px;
   max-width: min(240px, 62vw);
   object-fit: contain;
-  margin: 0 auto 24px;
+  margin: 12px auto max(24px, env(safe-area-inset-bottom));
 }
 .workspace-brand {
   display: flex;
