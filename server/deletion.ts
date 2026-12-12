@@ -71,9 +71,14 @@ export function deleteWorkspaceData(
     throw fail(
       'Stop active tasks and wait for uploads, database operations, and knowledge generation before deleting.',
     );
-  const conversations = store
-    .conversations()
-    .filter((c) => c.projectId === projectId && (!conversationId || c.id === conversationId));
+  // Deletion includes scheduled and temporary chats. Only their IDs are needed.
+  const conversations = (
+    conversationId
+      ? store.db
+          .prepare('SELECT id FROM conversations WHERE projectId=? AND id=?')
+          .all(projectId, conversationId)
+      : store.db.prepare('SELECT id FROM conversations WHERE projectId=?').all(projectId)
+  ) as { id: string }[];
   const paths = conversations.flatMap((c) => [
     path.relative(store.root, store.sessionFile(c.id)),
     `agent/${c.id}`,

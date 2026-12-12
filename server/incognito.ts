@@ -12,7 +12,7 @@ export class Incognito {
     readonly runner: Runner,
     readonly knowledge: Knowledge,
   ) {
-    for (const c of store.conversations().filter((c) => c.incognito)) this.ending.add(c.id);
+    for (const id of store.incognitoIds()) this.ending.add(id);
     this.sweep();
     this.timer = setInterval(() => this.sweep(), 15000);
     this.timer.unref();
@@ -44,7 +44,7 @@ export class Incognito {
   }
   close() {
     clearInterval(this.timer);
-    for (const c of this.store.conversations().filter((c) => c.incognito)) this.ending.add(c.id);
+    for (const id of this.store.incognitoIds()) this.ending.add(id);
     this.sweep();
   }
 }

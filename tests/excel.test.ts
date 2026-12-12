@@ -514,6 +514,10 @@ test('Excel HTTPS API and real SDK expose only pilot tools, bind approval, rejec
       'Excel metrics persist after the run even when host tools are enabled on the project',
     );
     assert(f.runner.snapshot(id).metrics?.generation);
+    const queryTool = requests[0].tools.find((t: any) => t.function.name === 'mssql_query');
+    assert.match(queryTool.function.description, /read-only SELECT/);
+    assert.doesNotMatch(queryTool.function.description, /write login|human approval/i);
+    assert.match(JSON.stringify(requests[0].messages), /Frame SQL access is read-only/);
     const names = requests[0].tools.map((t: any) => t.function.name);
     for (const name of [
       'excel_propose_changes',
