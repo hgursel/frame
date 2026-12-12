@@ -419,9 +419,7 @@ export async function createApp(options: {
       }
     },
   );
-  app.get('/api/projects', async (request) =>
-    store.projects().filter((p) => store.ownsProject(request.user.id, p.id)),
-  );
+  app.get('/api/projects', async (request) => store.projectsForUser(request.user.id));
   app.post('/api/projects', async (request) =>
     store.createProject(projectSchema.parse(request.body), request.user.id),
   );
@@ -445,11 +443,7 @@ export async function createApp(options: {
     z.object({ confirm: z.literal(true) }).parse(request.body);
     return deleteWorkspaceData(store, runner, knowledge, conversation.projectId, id);
   });
-  app.get('/api/conversations', async (request) =>
-    store
-      .conversations()
-      .filter((c) => !c.incognito && !c.scheduled && store.ownsConversation(request.user.id, c.id)),
-  );
+  app.get('/api/conversations', async (request) => store.conversationsForUser(request.user.id));
   const selection = z.array(z.string().min(1).max(100)).max(500).nullable().optional();
   function checkSelection(project: string, ids?: string[] | null) {
     if (!ids) return;
@@ -494,7 +488,7 @@ export async function createApp(options: {
       .object({ projectId: uuid, incognito: z.boolean().default(false), mcpServers: selection })
       .parse(request.body);
     if (!store.project(projectId)) return reply.code(404).send({ error: 'Project not found' });
-    if (temporary && store.conversations().filter((c) => c.incognito).length >= 8)
+    if (temporary && store.incognitoIds().length >= 8)
       return reply.code(409).send({ error: 'End an existing incognito chat first.' });
     if (!temporary) checkSelection(projectId, mcpServers);
     const chat = store.createConversation(projectId, temporary);

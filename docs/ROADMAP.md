@@ -138,7 +138,7 @@ The registered-script plugin with per-operation JSON inputs, approvals, and `.en
 1. **OpenAI-compatible engine acceptance matrix:** record server version, model/quantization, template, context per request, tool calls, stop behavior, long-history compaction, and concurrency. Add compatibility fixtures without hard-coding model names.
 2. **MCP deployment acceptance:** Validate the Microsoft Learn preset and organization-installed stdio servers with the chosen model. Frame supports admin-reviewed tools, project opt-in, and lookup-only scheduled use.
 3. **Knowledge refinements:** broader external OKF compatibility, semantic contradiction review, richer dependency tracking, and larger knowledge quotas. Scheduled structural health checks and controlled conversation learning are implemented; no autonomous factual verification.
-4. **Packaging and diagnostics:** repeatable Ubuntu installer/uninstaller, dependency checks, sanitized diagnostics, admin password/token rotation, backup/restore commands, and signed versioned releases. Avoid unattended self-updates.
+4. **Packaging and diagnostics:** repeatable Ubuntu installer/uninstaller, dependency checks, sanitized diagnostics, bootstrap recovery and token rotation, backup/restore commands, and signed versioned releases. Avoid unattended self-updates.
 
 ## Personal workspaces and concurrent execution (implemented)
 
@@ -157,7 +157,7 @@ The registered-script plugin with per-operation JSON inputs, approvals, and `.en
 - [ ] Fresh Node 24 installation builds and starts without a separately installed Pi CLI.
 - [ ] Only the configured model endpoint receives model traffic; no cloud catalog/telemetry requests.
 - [ ] Chat streams with the chosen model and resumes after service restart.
-- [ ] Read/write/bash works only after opting into trusted tools; generated files download safely.
+- [ ] File and shell tools run inside bubblewrap in ordinary project chats and fail closed when isolation is unavailable. Verify generated downloads and incognito restrictions.
 - [ ] Stop actually ends generation and relevant subprocesses; repeated Send/reconnect never replays a task.
 - [ ] Bad token, wrong model ID, full context, unavailable server, and malformed tool arguments fail visibly.
 - [ ] Two projects run without sharing conversation history; same-project concurrent tasks queue/run independently.

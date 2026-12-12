@@ -54,22 +54,8 @@ export function mssqlTools(databases: string[]) {
       name: 'mssql_query',
       label: 'Run SQL query',
       description:
-        'Execute one supported T-SQL statement in an allowed database. Reads use the read-only login. Enabled INSERT/UPDATE/DELETE and table/index schema changes pause for human approval and use the write login. Use schema.object names; cross-database SQL, comments, dynamic SQL, raw EXEC, and multi-statement batches are blocked. Never retry a write with an uncertain outcome. Results have a bounded preview and CSV artifact.',
+        'Run one read-only SELECT in an allowed database. Use schema.object names and typed parameters. Writes, stored procedures, cross-database references, comments, dynamic SQL and batches are disabled. Results have a bounded preview and CSV artifact.',
       parameters: Type.Object({ database: Type.String(), sql: Type.String(), parameters }),
-      async execute(_id, args, signal) {
-        return result(await invoke('query', args, signal), true);
-      },
-    }),
-    defineTool({
-      name: 'mssql_procedure',
-      label: 'Request approved SQL procedure',
-      description:
-        'Execute only an administrator-allowlisted stored procedure, using named typed parameters. Every execution requires user approval and uses the write login. A procedure may change data internally. Never retry an uncertain execution.',
-      parameters: Type.Object({
-        database: Type.String(),
-        procedure: Type.Object({ schema: Type.String(), name: Type.String() }),
-        parameters,
-      }),
       async execute(_id, args, signal) {
         return result(await invoke('query', args, signal), true);
       },

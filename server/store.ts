@@ -127,6 +127,12 @@ export class Store {
         throw error;
       }
     }
+    // Existing installations acquire ownerId above before the index can be built.
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS projects_owner_name ON projects(ownerId, name);
+      CREATE INDEX IF NOT EXISTS conversations_project_created ON conversations(projectId, createdAt DESC);
+      CREATE INDEX IF NOT EXISTS conversations_temporary ON conversations(id) WHERE incognito=1;
+    `);
     // File/Python tools are a built-in capability for every project.
     this.db.exec('UPDATE projects SET toolsEnabled=1 WHERE toolsEnabled<>1');
     chmodSync(path.join(root, 'frame.db'), 0o600);
@@ -244,6 +250,13 @@ export class Store {
       )
       .get(id, userId);
   }
+  projectsForUser(userId: string): Project[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM projects WHERE ownerId=? ORDER BY name')
+        .all(userId) as unknown as Project[]
+    ).map((p) => ({ ...p, toolsEnabled: true }));
+  }
   projects(): Project[] {
     return (
       this.db.prepare('SELECT * FROM projects ORDER BY name').all() as unknown as Project[]
@@ -293,6 +306,36 @@ export class Store {
       archived: !!row.archived,
       mcpServers: row.mcpServers ? JSON.parse(String(row.mcpServers)) : null,
     } as Conversation;
+  }
+  // Saved chat lists include archived conversations for the archive view.
+  conversationsForUser(userId: string): Conversation[] {
+    return this.db
+      .prepare(
+        `
+      SELECT c.* FROM projects p JOIN conversations c ON c.projectId=p.id
+      WHERE p.ownerId=? AND c.incognito=0 AND c.scheduled=0
+      ORDER BY c.createdAt DESC, c.rowid ASC
+    `,
+      )
+      .all(userId)
+      .map((row) => this.readConversation(row));
+  }
+  incognitoIds(): string[] {
+    return this.db
+      .prepare('SELECT id FROM conversations WHERE incognito=1')
+      .all()
+      .map((row) => String(row.id));
+  }
+  learningChatIds(projectId: string): string[] {
+    return this.db
+      .prepare(
+        `
+      SELECT id FROM conversations WHERE projectId=? AND incognito=0 AND scheduled=0
+      ORDER BY createdAt DESC, rowid ASC
+    `,
+      )
+      .all(projectId)
+      .map((row) => String(row.id));
   }
   conversations(): Conversation[] {
     return this.db

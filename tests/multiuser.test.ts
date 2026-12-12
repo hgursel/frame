@@ -116,6 +116,42 @@ test('personal workspaces deny every cross-owner project/chat route, including a
     await f.cleanup();
   }
 });
+test('workspace lists filter owners and chat types in SQLite and retain archived preferences', async () => {
+  const f = await appFixture('owner-lists');
+  await f.signIn();
+  try {
+    const reader = await user(f, 'reader');
+    const project = (await reader.call('/projects')).json()[0];
+    const other = f.store.projects().find((p) => p.ownerId !== reader.id)!;
+    const otherChat = f.store.createConversation(other.id);
+    const older = f.store.createConversation(project.id);
+    const recent = f.store.createConversation(project.id);
+    const scheduled = f.store.createConversation(project.id);
+    const temporary = f.store.createConversation(project.id, true);
+    f.store.db.prepare('UPDATE conversations SET scheduled=1 WHERE id=?').run(scheduled.id);
+    f.store.db.prepare("UPDATE conversations SET createdAt='2020-01-01' WHERE id=?").run(older.id);
+    f.store.updateConversation(older.id, { archived: true, pinned: true, mcpServers: [] });
+    // Any attempt to read unrelated preferences would make JSON parsing fail.
+    f.store.db
+      .prepare("UPDATE conversations SET mcpServers='invalid' WHERE id=?")
+      .run(otherChat.id);
+    const listed = await reader.call('/conversations');
+    assert.equal(listed.statusCode, 200);
+    const rows = listed.json();
+    assert.deepEqual(
+      rows.map((c: any) => c.id),
+      [recent.id, older.id],
+    );
+    assert.equal(rows[1].archived, true);
+    assert.equal(rows[1].pinned, true);
+    assert.deepEqual(rows[1].mcpServers, []);
+    assert.deepEqual(f.store.learningChatIds(project.id), [recent.id, older.id]);
+    assert.deepEqual(f.store.incognitoIds(), [temporary.id]);
+    assert.equal((await reader.call('/conversations/' + otherChat.id)).statusCode, 404);
+  } finally {
+    await f.cleanup();
+  }
+});
 test('legacy password and content migrate once to admin; old sessions are revoked', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'frame-migration-'));
   try {

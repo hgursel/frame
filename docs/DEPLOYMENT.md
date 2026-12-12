@@ -1,6 +1,6 @@
 # Ubuntu deployment notes
 
-Run Frame as a dedicated, non-root account. Node 24 and npm are required. Do not give this account passwordless sudo. Only grant the project files and network services it actually needs. The first administrator can enable shell execution, so app administration is a high-trust role.
+Run Frame as a dedicated, non-root account. Node 24 and npm are required. Do not give this account passwordless sudo. Only grant the project files and network services it actually needs. Ordinary project chats include isolated file and shell tools. Review [workspace isolation](MULTIUSER.md#file-and-python-isolation) and network policy before creating accounts.
 
 ## Local access
 
@@ -18,7 +18,7 @@ Then browse to `http://127.0.0.1:3000`. The endpoint configured in Frame is reso
 
 `deploy/frame.service` is a template, not an installer. It assumes source/build artifacts in `/opt/frame`, an existing `frame` user/group, and Node at `/usr/bin/node`. Adjust those paths explicitly. The unit uses `StateDirectory=frame` for `/var/lib/frame` and must have read access to the application.
 
-On first startup, an administrator with access to the service journal can retrieve the bootstrap token. Journal access must remain restricted. It is not a password reset mechanism after initialization. Browser-based password rotation is not implemented in the foundation.
+On first startup, an administrator with access to the service journal can retrieve the bootstrap token. Journal access must remain restricted. The bootstrap token is only for initial setup. Signed-in users can change their password under **Settings → Account**. Administrators can issue a temporary password under **Admin → Users**.
 
 ## Direct LAN access
 
@@ -33,7 +33,7 @@ FRAME_ALLOW_HTTP_LAN=true
 
 Run `npm run build`, restart `npm start`, and open **http://192.168.1.50:3000** from either computer. Use this same address on the server too: Host and Origin checks deliberately accept only the configured address. `0.0.0.0` is a listen address, not a browser URL. To listen on only one interface, set `FRAME_HOST` to that private IPv4 instead. A DHCP reservation keeps the address stable.
 
-Your existing Frame password still applies. This does not add multiple user accounts. HTTP sends passwords, sessions, and conversation data without encryption; use it only on a trusted LAN. For a shared or untrusted network use HTTPS below. Do not forward this port from your router to the Internet. Keep llama.cpp on server loopback; other computers only need access to Frame.
+Use separate Frame accounts for each person. HTTP sends passwords, sessions and conversation data without encryption. Use HTTPS for organizational deployments. Keep the Frame port off the public Internet. Limit access to each configured model endpoint to the hosts that need it. For a model on the same machine, prefer loopback.
 
 If Ubuntu's firewall is enabled, allow TCP 3000 only from your actual LAN subnet. For example, `sudo ufw allow from 192.168.1.0/24 to any port 3000 proto tcp` applies only to that example subnet. No firewall rules are changed by Frame.
 
@@ -64,7 +64,7 @@ frame.example.internal {
 }
 ```
 
-Replace the example name, arrange DNS, and deploy your organization’s trusted TLS certificate or trust the appropriate internal CA. Do not deploy the literal example as-is. Do not expose the foundation release directly to the Internet.
+Replace the example name, arrange DNS, and deploy your organization’s trusted TLS certificate or trust the appropriate internal CA. Do not deploy the literal example as-is. Keep Frame on your internal network.
 
 ## Backups
 
@@ -72,11 +72,11 @@ Stop Frame cleanly before backing up the entire configured data directory. Inclu
 
 ## Dependencies and updates
 
-The lockfile pins application dependencies. Installing/building requires package-registry access; running against a local model does not require cloud model APIs. Changes to SDK versions must pass the mock integration suite and an acceptance test with your configured model server. Python document tools install only through the explicit Settings action or `npm run python:setup`; Ubuntu needs `python3-venv`. Skills are loaded only from folders you configure; Frame does not install them or run their setup steps. MCP is not supported.
+The lockfile pins application dependencies. Installing/building requires package-registry access; running against a local model does not require cloud model APIs. Changes to SDK versions must pass the mock integration suite and an acceptance test with your configured model server. Install Python document tools under **Admin → Skills → Document tools** or with `npm run python:setup`. Ubuntu needs `python3-venv`. Frame loads skills from configured folders and does not run their installation steps. Configure [MCP servers](../README.md#connect-microsoft-learn-or-another-mcp-server) separately. Check which destinations may receive tool arguments before enabling an integration.
 
-For the 0.2 update, stop Frame, back up its data directory, pull the latest code, run `npm ci` and `npm run build`, then restart. SQLite adds the knowledge tables without replacing existing projects or conversations. Use Settings to install document tools when PDF/DOCX features are needed. Keep the repository's `python/` folder alongside the compiled application; the Node service invokes its document helper.
+For an upgrade, stop Frame, back up its data directory, check out the chosen release, run `npm ci` and `npm run build`, then restart. Keep the repository’s `python/` folder alongside the compiled application for document processing.
 
-The included systemd hardening is defense-in-depth, not a sandbox. Tool execution still has the service account’s accessible files/network, including Frame’s own writable data. Container/VM isolation and organization-level access controls are roadmap work.
+Frame uses bubblewrap for file and shell tools. Commands can write to the conversation output directory and read selected references. They retain network access. Apply outbound network restrictions at the host or network layer when deploying in a restricted environment.
 
 ## Image message limits
 
