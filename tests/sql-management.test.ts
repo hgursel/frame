@@ -62,9 +62,22 @@ test('Incremental scans transfer only changed detail rows, reuse FTS, preserve f
     await refresh(true);
     assert.equal(first(6).name, 'Table6');
     assert.equal(read(removed.id).obsolete, false);
+    driver.count = 303;
+    assert.equal((await refresh(true)).count, 303);
+    const mark = driver.calls.length;
+    for (const n of [2, 101, 303]) driver.revision.set(n, 'Sparse change ' + n);
+    assert.equal((await refresh(true)).state, 'ready');
+    const sparse = driver.calls.slice(mark);
+    assert.equal(sparse.length, 5);
+    assert.deepEqual(
+      sparse.at(-1)!.command.parameters?.map((k) => k.value),
+      [0, 2, 101, 303],
+    );
+    assert.equal(sql.schema.search(p, ['Dev'], 'Sparse').total, 3);
+    const updated = read(old.id).at;
     driver.failMetadata = true;
     assert.equal((await refresh(true)).state, 'error');
-    assert.equal(read(old.id).at, old.at);
+    assert.equal(read(old.id).at, updated);
   } finally {
     await f.cleanup();
   }
