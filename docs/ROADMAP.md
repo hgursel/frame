@@ -1,5 +1,9 @@
 # Development roadmap
 
+## Chat workspace refresh (implemented)
+
+Per-chat MCP selection and searchable bulk permission review, conversation rename/pin/archive, explicit edit and resend as a new turn, inline email receipts, in-app image preview, resizable sidebar, wide reading mode, adaptive composer height and dismissible jump control. The UI respects reduced motion. See [Chat controls](../README.md#chat-controls).
+
 ## Scheduled tasks (implemented)
 
 Chat-created review cards with explicit activation; private Scheduled panel and run outputs; admin timezone; one-time/daily/weekday/weekly/monthly timing; latest missed-run catch-up; nonoverlapping execution; fresh context and enabled skills/file/Python tools from the originating project; server-enforced read-only SQL plugin tools and fixed email recipients; automatic email after successful completion; failure notifications; restart-safe run claims. Edits and timezone changes require reactivation. Local fixture coverage does not replace real-model and production SMTP acceptance. See [Scheduled](SCHEDULED.md).

@@ -153,9 +153,19 @@ Test a saved connection again after updating a server to review new tools. Frame
 
 For access from another computer, follow the [LAN, HTTPS reverse-proxy, or SSH-tunnel guide](docs/DEPLOYMENT.md). Deployment-level network and storage settings are configured outside the browser.
 
+In **Admin → MCP**, search by name or description, select tools individually or use **Select all matches**, then choose a permission, review and apply it. Clearing the search lets you select all tools on the server. Lookup tools can run unattended. Use Action for any tool that changes data. If a definition or permission changed, refresh and review the selection again.
+
+### Chat controls
+
+- **+ → MCP** turns project-enabled servers on or off for this conversation. Expand **Servers for this chat** to select individual servers. Changes apply to future messages. New chats inherit the project configuration and schedules continue to use approved project lookup tools. Incognito chats have no MCP access.
+- Use the conversation menu to rename, pin, archive or restore a chat. The archive icon beside **Conversations** switches between active and archived chats. Archiving only changes the list view. It does not stop work or exclude a chat from project learning.
+- Drag the sidebar edge or focus it and use the arrow keys. Double-click to reset it. **Wide reading mode** gives tables and code more room. Both desktop preferences are saved per account in this browser.
+- **Edit and resend** loads an earlier message and its attachments into the composer. Sending creates a new turn and keeps previous replies and actions intact. Files are read again when sent. Email confirmations and expandable receipts stay with the originating turn.
+- Close **Latest message** to keep reading where you are. Returning to the bottom resets the shortcut.
+
 ### Image conversations
 
-Use **+ → Upload images**, or paste a screenshot into the chat. Preview or remove images before sending; an image can also be sent without text. PNG, JPEG, and WebP are supported (four per message, 10 MiB per source image). Frame resizes images to a maximum 2048-pixel edge and sends them directly to your local vision model. Images stay in the conversation, not project knowledge; incognito images are temporary. Enable image input only when the configured server and model support it.
+Use **+ → Upload images**, or paste a screenshot into the chat. Click a thumbnail in the composer, chat, or Files panel to zoom, download or browse images. Close with Escape, × or a backdrop click. Preview or remove images before sending; an image can also be sent without text. PNG, JPEG, and WebP are supported (four per message, 10 MiB per source image). Frame resizes images to a maximum 2048-pixel edge and sends them directly to your local vision model. Images stay in the conversation, not project knowledge; incognito images are temporary. Enable image input only when the configured server and model support it.
 
 ## Local by design
 

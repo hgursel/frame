@@ -1,3 +1,5 @@
+import { PictureButton, savedPictures } from './ImageViewer.js';
+import { Icon } from './Icon.js';
 import React, { useState } from 'react';
 import type { ChatSnapshot, KnowledgeDocument } from '../shared/types.js';
 import { api } from './api.js';
@@ -135,15 +137,16 @@ export function ConversationPanel({
           </a>
         ))}
         {images.map((id, i) => (
-          <a
-            className="panel-file"
+          <PictureButton
             key={id}
-            href={`/api/conversations/${chatId}/images/${id}`}
-            target="_blank"
-            rel="noreferrer"
+            pictures={savedPictures(
+              chatId,
+              images.map((id) => ({ id })),
+            )}
+            index={i}
           >
-            ▧ Image {i + 1}
-          </a>
+            <Icon name="image" /> Image {i + 1}
+          </PictureButton>
         ))}
         {snapshot.memory?.map((m) => (
           <div className="panel-source" key={m.id}>

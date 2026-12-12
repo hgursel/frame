@@ -450,14 +450,55 @@ export async function createApp(options: {
       .conversations()
       .filter((c) => !c.incognito && !c.scheduled && store.ownsConversation(request.user.id, c.id)),
   );
+  const selection = z.array(z.string().min(1).max(100)).max(500).nullable().optional();
+  function checkSelection(project: string, ids?: string[] | null) {
+    if (!ids) return;
+    const allowed = new Set(
+      runner
+        .mcp!.project(project)
+        .filter((s) => s.enabled)
+        .map((s) => s.id),
+    );
+    if (ids.some((id) => !allowed.has(id)))
+      throw Object.assign(new Error('MCP server unavailable in this project.'), {
+        statusCode: 409,
+      });
+  }
+  app.patch<{ Params: { id: string } }>('/api/conversations/:id', (request) => {
+    const id = conversationId(request.params.id);
+    const chat = store.conversation(id)!;
+    if (chat.incognito || chat.scheduled)
+      throw Object.assign(new Error('Only saved chats can be updated.'), { statusCode: 409 });
+    const patch = z
+      .object({
+        title: z.string().trim().min(1).max(160).optional(),
+        pinned: z.boolean().optional(),
+        archived: z.boolean().optional(),
+        mcpServers: selection,
+      })
+      .strict()
+      .parse(request.body);
+    if (patch.mcpServers !== undefined && runner.active.has(id))
+      throw Object.assign(new Error('Wait for this response to finish before changing MCP.'), {
+        statusCode: 409,
+      });
+    checkSelection(chat.projectId, patch.mcpServers);
+    return store.updateConversation(id, patch);
+  });
   app.post('/api/conversations', async (request, reply) => {
-    const { projectId, incognito: temporary } = z
-      .object({ projectId: uuid, incognito: z.boolean().default(false) })
+    const {
+      projectId,
+      incognito: temporary,
+      mcpServers,
+    } = z
+      .object({ projectId: uuid, incognito: z.boolean().default(false), mcpServers: selection })
       .parse(request.body);
     if (!store.project(projectId)) return reply.code(404).send({ error: 'Project not found' });
     if (temporary && store.conversations().filter((c) => c.incognito).length >= 8)
       return reply.code(409).send({ error: 'End an existing incognito chat first.' });
+    if (!temporary) checkSelection(projectId, mcpServers);
     const chat = store.createConversation(projectId, temporary);
+    if (!temporary && mcpServers) return store.updateConversation(chat.id, { mcpServers });
     if (temporary) incognito.touch(chat.id);
     return chat;
   });

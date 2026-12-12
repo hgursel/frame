@@ -1,3 +1,6 @@
+import { Icon } from './Icon.js';
+import { PictureButton, savedPictures } from './ImageViewer.js';
+import { EmailDrafts } from './Email.js';
 import { BrowserCapture } from './Browser.js';
 import React, { useEffect, useRef } from 'react';
 import type { ChatSnapshot } from '../shared/types.js';
@@ -148,9 +151,13 @@ export function ConversationMessages({
   stopping,
   onSave,
   canSave = true,
+  showEmails = false,
+  onEdit,
   renderTurnFooter,
 }: {
   canSave?: boolean;
+  showEmails?: boolean;
+  onEdit?: (message: ChatSnapshot['messages'][number]) => void;
   renderTurnFooter?: (messages: IndexedMessage[]) => React.ReactNode;
   snapshot: ChatSnapshot;
   chatId: string;
@@ -159,6 +166,18 @@ export function ConversationMessages({
   onSave: (index: number) => void;
 }) {
   const turns = responseTurns(snapshot.messages);
+  const emails = new Map(
+    (showEmails ? snapshot.emails : undefined)?.map((draft) => [draft.id, draft]),
+  );
+  const receipts = turns.map((turn) =>
+    turn.messages.flatMap(({ message }) => {
+      const id = message.emailDraftId;
+      const draft = id && emails.get(id);
+      if (!draft || !id) return [];
+      emails.delete(id);
+      return [draft];
+    }),
+  );
   // Before the worker publishes the new user message, do not animate the old answer.
   const preparing = snapshot.running && snapshot.status === 'Preparing conversation';
   const standalone = !turns.length || preparing;
@@ -212,22 +231,26 @@ export function ConversationMessages({
                 {!!turn.user.message.images?.length && (
                   <div className="chat-images">
                     {turn.user.message.images.map((image, i) => (
-                      <a
+                      <PictureButton
                         key={`${image.id}:${i}`}
-                        href={`/api/conversations/${chatId}/images/${image.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <img
-                          loading="lazy"
-                          src={`/api/conversations/${chatId}/images/${image.id}`}
-                          alt={`Attached image ${i + 1}`}
-                        />
-                      </a>
+                        index={i}
+                        pictures={savedPictures(chatId, turn.user!.message.images!)}
+                      />
                     ))}
                   </div>
                 )}
                 <RichMarkdown text={turn.user.message.text} />
+                {onEdit && (
+                  <button
+                    className="edit-message"
+                    title="Edit and resend"
+                    aria-label="Edit and resend"
+                    type="button"
+                    onClick={() => onEdit(turn.user!.message)}
+                  >
+                    <Icon name="edit" size={16} />
+                  </button>
+                )}
               </article>
             )}
             {(!!turn.messages.length ||
@@ -260,7 +283,7 @@ export function ConversationMessages({
                           <>
                             {canSave && (
                               <button className="save-knowledge" onClick={() => onSave(index)}>
-                                ♡ Useful · Save to knowledge
+                                <Icon name="saved" size={15} /> Useful · Save to knowledge
                               </button>
                             )}
                           </>
@@ -271,10 +294,15 @@ export function ConversationMessages({
                 })}
               </section>
             )}
+            {!!receipts[position]?.length && (
+              <EmailDrafts chatId={chatId} drafts={receipts[position]!} />
+            )}
             {renderTurnFooter?.(turn.messages)}
           </React.Fragment>
         );
       })}
+      {/* Preserve unlinked drafts (including a draft created before a worker interruption). */}
+      {!!emails.size && <EmailDrafts chatId={chatId} drafts={[...emails.values()]} />}
       {standalone && currentStatus && (
         <section className="response-turn message assistant" aria-label="Frame response">
           <div className="message-author">FRAME</div>

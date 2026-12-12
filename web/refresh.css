@@ -1,0 +1,479 @@
+/* Workspace controls share the current light/dark palette. */
+.frame-icon {
+  vertical-align: middle;
+  flex: none;
+}
+.sidebar nav button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar nav .project-link svg,
+.sidebar .chat-list button:first-child svg {
+  color: var(--accent);
+}
+.sidebar .nav-heading {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--subtle);
+  margin: 20px 8px 8px;
+}
+.sidebar .nav-heading .archive-filter {
+  margin-left: auto;
+  margin-right: 4px;
+}
+.sidebar .nav-heading .archive-filter[aria-pressed='true'],
+.chat-header-actions button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sidebar .chat-search {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+  font-size: 13px;
+}
+.sidebar .chat-search:focus {
+  border-color: var(--accent);
+}
+.sidebar nav .sidebar-row > button:first-child {
+  font-size: 14px;
+  padding: 10px;
+  border-radius: 10px;
+}
+.sidebar nav .sidebar-row:has(.selected) {
+  background: var(--hover);
+  border-radius: 10px;
+}
+.sidebar nav .sidebar-row:has(.project-link.selected) {
+  background: var(--accent-soft);
+}
+.sidebar nav .sidebar-row > button.selected {
+  background: transparent;
+  font-weight: 550;
+}
+.sidebar nav .sidebar-row button {
+  margin-bottom: 0;
+}
+.sidebar .chat-list .sidebar-row {
+  margin-bottom: 3px;
+}
+.sidebar .row-menu-trigger {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 30px;
+}
+.row-menu-panel button,
+.attachment-options > button,
+.chat-header-actions button,
+.message-actions button,
+.jump-latest button,
+.panel-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.row-menu-panel {
+  background: var(--canvas);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+}
+.row-menu-panel button {
+  font-size: 13px;
+}
+.row-menu-panel button:not(.danger) svg,
+.attachment-options > button svg {
+  color: var(--subtle);
+}
+.resize-handle {
+  display: none;
+}
+@media (min-width: 761px) {
+  .workspace .sidebar {
+    position: relative;
+    width: min(var(--sidebar-width, 260px), calc(100vw - 440px));
+  }
+  .resize-handle {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -4px;
+    width: 9px;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 10;
+  }
+  .resize-handle:is(:hover, :active, :focus-visible)::before {
+    content: '';
+    display: block;
+    width: 2px;
+    margin: auto;
+    height: 100%;
+    background: var(--accent);
+  }
+  .wide-reading .conversation-inner {
+    max-width: 1440px;
+  }
+  .wide-reading .composer-area {
+    max-width: 1140px;
+  }
+  .workspace .main header {
+    min-height: 62px;
+    padding: 10px 22px;
+    font-size: 14px;
+  }
+  .chat-workspace .message {
+    font-size: 16px;
+  }
+}
+@media (max-width: 760px) {
+  .chat-header-actions .wide-toggle {
+    display: none;
+  }
+}
+.chat-header-actions .wide-toggle {
+  border: none;
+  padding: 8px;
+}
+.chat-header-actions button {
+  border-radius: 10px;
+  gap: 6px;
+}
+.chat-workspace .message.user {
+  position: relative;
+  border-radius: 19px;
+  padding: 12px 18px;
+  margin-bottom: 22px;
+}
+.chat-workspace .message.assistant {
+  margin-bottom: 24px;
+}
+.chat-workspace .message.assistant .message-author {
+  display: none;
+}
+.message-actions button {
+  gap: 5px;
+}
+.edit-message {
+  position: absolute;
+  right: calc(100% + 5px);
+  top: 5px;
+  border: none;
+  color: var(--subtle);
+  padding: 7px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .message.user:not(:hover, :focus-within) .edit-message {
+    opacity: 0;
+  }
+  .message.user::before {
+    content: '';
+    position: absolute;
+    right: 100%;
+    height: 100%;
+    width: 6px;
+    top: 0;
+  }
+}
+.edit-note,
+.mcp-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.edit-note {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+.edit-note button {
+  padding: 4px;
+  border: none;
+}
+.composer-area .composer {
+  background: var(--canvas);
+  padding: 14px 16px 12px;
+  box-shadow:
+    0 4px 22px #0000000b,
+    0 1px 3px #00000008;
+  border-radius: 22px;
+}
+.composer-area .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 3px 20px #0000000e;
+}
+.composer-area .composer > textarea {
+  min-height: 37px;
+  max-height: min(240px, 32dvh);
+  resize: none;
+  line-height: 1.5;
+  font-size: 16px;
+  margin: 0 0 6px;
+  display: block;
+}
+.composer-footer .send {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.composer-footer .send:not(:disabled) {
+  background: var(--accent);
+  color: var(--canvas);
+}
+.composer-footer .send:hover:not(:disabled) {
+  background: var(--ink);
+}
+.composer-area .jump-latest {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  z-index: 2;
+}
+.jump-latest button {
+  font-size: 12px;
+  border: none;
+  padding: 6px 9px;
+  gap: 5px;
+  border-radius: 18px;
+}
+.jump-latest button:last-child {
+  color: var(--subtle);
+  padding: 6px;
+}
+.attachment-options {
+  width: min(304px, calc(100vw - 60px));
+  max-height: min(55dvh, 460px, var(--menu-height, 460px));
+  overflow: auto;
+  padding: 6px;
+  box-shadow: 0 8px 36px #0002;
+}
+.attachment-options small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.chat-mcp {
+  border-block: 1px solid var(--line);
+  padding: 7px 10px;
+  margin: 4px 0;
+}
+.chat-mcp label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.chat-mcp input {
+  margin: 0;
+  width: 16px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.chat-mcp label span {
+  color: var(--subtle);
+  font-size: 12px;
+}
+.chat-mcp input[role='switch'] {
+  appearance: none;
+  width: 32px;
+  height: 19px;
+  margin-left: auto;
+  cursor: pointer;
+  border-radius: 20px;
+  padding: 2px;
+  background: var(--subtle);
+  border: 0;
+}
+.chat-mcp input[role='switch']::after {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--canvas);
+}
+.chat-mcp input[role='switch']:checked {
+  background: var(--accent);
+}
+.chat-mcp input[role='switch']:checked::after {
+  transform: translateX(13px);
+}
+.chat-mcp summary,
+.chat-mcp button {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--subtle);
+  padding: 6px 0;
+}
+.chat-mcp button {
+  border: none;
+  color: var(--accent);
+}
+.tool-permissions {
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+}
+.tool-permissions .bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.tool-permissions .bulk-actions select {
+  width: auto;
+  margin: 0;
+}
+.tool-rows,
+.permission-review ul {
+  max-height: 50dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px 15px;
+}
+.tool-rows article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 0;
+}
+.tool-rows article + article {
+  border-top: 1px solid var(--line);
+}
+.tool-rows article label {
+  margin: 0;
+}
+.tool-rows details {
+  grid-column: 1/-1;
+  font-size: 13px;
+}
+.tool-rows summary {
+  color: var(--subtle);
+  cursor: pointer;
+}
+.tool-rows span {
+  font-size: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 4px 9px;
+}
+.tool-rows span:not([data-mode='off']) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.permission-review li {
+  list-style: none;
+  padding: 7px 0;
+}
+.email-card[data-status='accepted']:not([open]) {
+  background: transparent;
+  width: fit-content;
+  max-width: 100%;
+  font-size: 13px;
+  padding: 9px 13px;
+  color: var(--subtle);
+  margin: 8px 0 24px;
+}
+.email-card summary .frame-icon {
+  color: var(--accent);
+  margin: 0 5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace button,
+  .row-menu-panel button,
+  .composer,
+  .chat-mcp input {
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      opacity 0.15s,
+      box-shadow 0.15s;
+  }
+  .chat-mcp input[role='switch']::after {
+    transition: transform 0.15s;
+  }
+  .row-menu-panel,
+  .attachment-menu[open] .attachment-options,
+  .jump-latest,
+  .image-viewer[open] {
+    animation: frame-appear 0.14s ease-out;
+  }
+  @keyframes frame-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+.mcp-settings fieldset {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.mcp-settings select {
+  display: block;
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+  background: var(--canvas);
+  color: var(--ink);
+  width: 100%;
+  margin-top: 7px;
+}
+.mcp-config {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  background: var(--panel);
+}
+.mcp-config summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.mcp-config input:not([type='checkbox']),
+.mcp-config textarea {
+  font-weight: 400;
+}
+.mcp-config .mcp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.mcp-settings .check input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.mcp-settings .tool-rows .check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.mcp-settings .bulk-actions select {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+.mcp-settings .bulk-actions button,
+.mcp-settings .bulk-actions select {
+  padding: 9px 10px;
+}

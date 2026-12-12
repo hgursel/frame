@@ -1,7 +1,9 @@
+import { Icon } from './Icon.js';
 import React, { useEffect, useRef, useState } from 'react';
 import type { KnowledgeDocument } from '../shared/types.js';
 
 export function AttachmentPicker({
+  children,
   allowUpload = true,
   projectId,
   documents,
@@ -12,6 +14,7 @@ export function AttachmentPicker({
   onUploadFiles,
   onImages,
 }: {
+  children?: React.ReactNode;
   onImages: (files: File[]) => void;
   allowUpload?: boolean;
   projectId: string;
@@ -32,7 +35,12 @@ export function AttachmentPicker({
   const [query, setQuery] = useState('');
   useEffect(() => {
     alive.current = true;
+    const outside = (e: PointerEvent) => {
+      if (menu.current?.open && !menu.current.contains(e.target as Node)) menu.current.open = false;
+    };
+    document.addEventListener('pointerdown', outside);
     return () => {
+      document.removeEventListener('pointerdown', outside);
       alive.current = false;
     };
   }, []);
@@ -71,7 +79,28 @@ export function AttachmentPicker({
   };
   return (
     <div className="attachments-control">
-      <details ref={menu} className="attachment-menu">
+      <details
+        ref={menu}
+        className="attachment-menu"
+        onToggle={(e) => {
+          if (e.currentTarget.open)
+            e.currentTarget.style.setProperty(
+              '--menu-height',
+              Math.max(96, e.currentTarget.getBoundingClientRect().top - 26) + 'px',
+            );
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && menu.current?.open) {
+            e.stopPropagation();
+            menu.current.open = false;
+            menu.current.querySelector('summary')?.focus();
+          }
+        }}
+        onBlur={(e) => {
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+            e.currentTarget.open = false;
+        }}
+      >
         <summary
           role="button"
           aria-label="Add attachments"
@@ -82,10 +111,9 @@ export function AttachmentPicker({
           }}
           onKeyDown={(e) => {
             if (blocked && ['Enter', ' '].includes(e.key)) e.preventDefault();
-            if (e.key === 'Escape' && menu.current) menu.current.open = false;
           }}
         >
-          {busy ? '…' : '+'}
+          {busy ? '…' : <Icon name="plus" size={22} />}
         </summary>
         <div className="attachment-options">
           <button
@@ -97,14 +125,14 @@ export function AttachmentPicker({
               dialog.current?.showModal();
             }}
           >
-            ▤ Attach from knowledge
+            <Icon name="book" /> Attach from knowledge
           </button>
           <button
             type="button"
             disabled={!allowUpload || blocked || attached.length >= 5}
             onClick={() => fileInput.current?.click()}
           >
-            ↑ Upload from computer
+            <Icon name="upload" /> Upload from computer
           </button>
           <button
             type="button"
@@ -114,8 +142,9 @@ export function AttachmentPicker({
               imageInput.current?.click();
             }}
           >
-            ▧ Upload images
+            <Icon name="image" /> Upload images
           </button>
+          {children}
           <small>
             Images stay in this chat. PNG, JPEG, WebP · up to 4 images. You can also paste
             screenshots.

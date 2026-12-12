@@ -1,3 +1,4 @@
+import { Icon } from './Icon.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -54,7 +55,7 @@ export function SidebarMenu({
               : {
                   ...(placement === 'above'
                     ? { bottom: window.innerHeight - rect.top + 4 }
-                    : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 160)) }),
+                    : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 214)) }),
                   left: Math.max(
                     8,
                     Math.min(
@@ -66,7 +67,7 @@ export function SidebarMenu({
           );
         }}
       >
-        ⋯
+        <Icon name="more" size={20} />
       </button>
       {position &&
         createPortal(

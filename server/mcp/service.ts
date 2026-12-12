@@ -190,19 +190,29 @@ export class McpService {
     }
   }
   review(id: string, input: unknown) {
-    const policy = z
-      .object({
-        fingerprint: z.string(),
-        name: z.string(),
-        mode: z.enum(['off', 'lookup', 'confirm']),
-      })
-      .parse(input);
+    const policy = z.object({
+      fingerprint: z.string(),
+      name: z.string(),
+      mode: z.enum(['off', 'lookup', 'confirm']),
+      previous: z.enum(['off', 'lookup', 'confirm']).optional(),
+    });
+    const changes = Array.isArray(input)
+      ? z.array(policy).min(1).parse(input)
+      : [policy.parse(input)];
     const server = this.get(id);
-    const tool = server.tools.find(
-      (t) => t.name === policy.name && t.fingerprint === policy.fingerprint,
-    );
-    if (!tool) throw unavailable();
-    tool.mode = policy.mode;
+    const byName = new Map(server.tools.map((t) => [t.name, t]));
+    // Validate the complete selection before writing the server's tool list once.
+    for (const change of changes) {
+      const tool = byName.get(change.name);
+      if (
+        !tool ||
+        tool.fingerprint !== change.fingerprint ||
+        (change.previous && tool.mode !== change.previous)
+      )
+        throw unavailable();
+      tool.mode = change.mode;
+      byName.delete(change.name);
+    }
     this.store.db
       .prepare('UPDATE mcp_servers SET tools=? WHERE id=?')
       .run(JSON.stringify(server.tools), id);
@@ -216,8 +226,11 @@ export class McpRun {
     readonly projectId: string,
     readonly scheduled: boolean,
     readonly signal: AbortSignal,
+    servers?: string[] | null,
   ) {
-    this.tools = service.context(projectId, scheduled);
+    this.tools = service
+      .context(projectId, scheduled)
+      .filter((t) => scheduled || !servers || servers.includes(t.serverId));
     signal.addEventListener('abort', () => void this.close(), { once: true });
   }
   async close() {

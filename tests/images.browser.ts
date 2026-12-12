@@ -1,3 +1,4 @@
+import { openAccountPage } from './navigation.js';
 import { chromium, expect } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,7 +34,27 @@ ctx.store.saveSettings({
   baseUrl: `http://127.0.0.1:${(model.address() as any).port}/v1`,
   modelId: 'vision',
 });
-ctx.store.createProject({ name: 'Images', instructions: '', toolsEnabled: false });
+const project = ctx.store.createProject({ name: 'Images', instructions: '', toolsEnabled: false });
+const mcp = ctx.runner.mcp!;
+const tools = ['docs_search', 'docs_read', 'submit'].map((name) => ({
+  name,
+  mode: 'off',
+  description: name,
+  inputSchema: { type: 'object' },
+  fingerprint: 'test-' + name,
+}));
+ctx.store.db.prepare('UPDATE mcp_servers SET config=?,tools=? WHERE id=?').run(
+  JSON.stringify({
+    name: 'Microsoft Learn',
+    kind: 'http',
+    target: 'http://127.0.0.1:1',
+    enabled: true,
+    args: [],
+  }),
+  JSON.stringify(tools),
+  'microsoft-learn',
+);
+mcp.select(project.id, 'microsoft-learn', true);
 let browser;
 try {
   await ctx.app.listen({ host: '127.0.0.1', port });
@@ -49,8 +70,34 @@ try {
   await page.getByLabel('Setup token').fill('test');
   await page.getByLabel('Password').fill('test-password-12345');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await page.getByRole('button', { name: '▱ Images', exact: true }).click();
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
   await expect(page.getByLabel('Message Frame')).toBeVisible();
+  const sidebar = page.locator('.sidebar');
+  const resize = page.getByRole('separator', { name: 'Resize sidebar' });
+  await resize.hover();
+  await page.mouse.down();
+  await page.mouse.move(345, 250, { steps: 4 });
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS('width', '345px');
+  await page.getByRole('button', { name: 'Wide reading mode' }).click();
+  const box = page.getByLabel('Message Frame');
+  const height = (await box.boundingBox())!.height;
+  await box.fill('one\ntwo\nthree\nfour');
+  await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(height);
+  await box.fill('');
+  await expect.poll(async () => (await box.boundingBox())!.height).toEqual(height);
+  const add = page.getByRole('button', { name: 'Add attachments' });
+  const master = page.getByRole('switch', { name: 'MCP for this chat' });
+  await add.click();
+  await expect(master).toBeChecked();
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({
+      animations: 'disabled',
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-mcp.png'),
+    });
+  await master.click();
+  await expect(master).not.toBeChecked();
+  await add.click();
   const data = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 3000;
@@ -91,6 +138,20 @@ try {
   });
   await expect(page.getByAltText('photo.jpg')).toBeVisible();
 
+  await page.getByAltText('pasted.png').click();
+  const viewer = page.getByRole('dialog', { name: 'Image preview' });
+  await expect(viewer).toBeVisible();
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({
+      animations: 'disabled',
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-preview.png'),
+    });
+  await viewer.getByRole('button', { name: 'Next image' }).click();
+  await expect(viewer.getByAltText('photo.jpg')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Zoom image' }).click();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(sidebar).toBeVisible();
   let rejected = false;
   await page.route('**/api/conversations/*/messages', async (route) => {
     if (!rejected) {
@@ -110,6 +171,11 @@ try {
   const image = page.getByAltText('Attached image 1');
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2048);
+  await image.click();
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole('button', { name: 'Close image preview' }).click();
+  await expect(viewer).toHaveCount(0);
+  assert.equal(page.context().pages().length, 1);
   assert.equal(requests.length, 1);
   assert(JSON.stringify(requests[0]).includes('data:image/png;base64,'));
   assert(JSON.stringify(requests[0]).includes('data:image/jpeg;base64,'));
@@ -118,15 +184,90 @@ try {
     .getByRole('button', { name: 'Please describe the attached image(s).', exact: true })
     .click();
   await expect(page.getByAltText('Attached image 1')).toBeVisible();
+  await expect(sidebar).toHaveCSS('width', '345px');
+  await resize.dblclick();
+  await expect(sidebar).toHaveCSS('width', '260px');
+  await expect(page.getByRole('button', { name: 'Wide reading mode' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await add.click();
+  await expect(master).not.toBeChecked();
+  await page.getByText('Servers for this chat').click();
+  await page.getByRole('checkbox', { name: 'Microsoft Learn' }).click();
+  await expect(master).toBeChecked();
+  await add.click();
   await page.getByLabel('Message Frame').fill('Follow up on the picture');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByText('Image response 2.', { exact: true })).toBeVisible();
   assert(JSON.stringify(requests[1]).includes('data:image/png;base64,'));
   if (process.env.FRAME_SCREENSHOT)
-    await page.screenshot({ path: process.env.FRAME_SCREENSHOT.replace('.png', '-images.png') });
+    await page.screenshot({
+      animations: 'disabled',
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-images.png'),
+    });
+  await page.getByRole('button', { name: 'Edit and resend' }).first().click();
+  await expect(box).toHaveValue('Please describe the attached image(s).');
+  await expect(page.locator('.draft-images img')).toHaveCount(2);
+  assert.equal(requests.length, 2);
+  await box.fill('A revised question');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Image response 3.', { exact: true })).toBeVisible();
+  await expect(page.locator('.message.user')).toHaveCount(3);
+  await expect(page.locator('.message.user').last().locator('img')).toHaveCount(2);
+  await page.setViewportSize({ width: 1280, height: 520 });
+  const area = page.locator('.conversation');
+  await area.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const dismiss = page.getByRole('button', { name: 'Dismiss latest message' });
+  await dismiss.click();
+  await area.evaluate((el) => {
+    el.scrollTop = 15;
+  });
+  await expect(dismiss).toHaveCount(0);
+  await area.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForFunction(() => document.querySelector('.conversation')!.scrollTop > 15);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const menu = page.getByRole('button', { name: /^Conversation menu:/ });
+  await menu.click();
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.getByLabel('Conversation title').fill('Screenshot review');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Screenshot review', exact: true })).toBeVisible();
+  await menu.click();
+  await page.getByRole('button', { name: 'Pin', exact: true }).click();
+  await expect(page.locator('.chat-list .selected svg')).toHaveCount(1);
+  await menu.click();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await page.getByRole('button', { name: 'Show conversations', exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show archived conversations' }).click();
+  await menu.click();
+  await page.getByRole('button', { name: 'Unarchive', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Show archived conversations' })).toBeVisible();
+  await openAccountPage(page, 'Admin');
+  await page.getByRole('tab', { name: 'MCP', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search MCP tools' }).fill('docs_');
+  await page.getByRole('button', { name: 'Select all matches' }).click();
+  await page.getByLabel('Permission for selected tools').selectOption('lookup');
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({
+      animations: 'disabled',
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-permissions.png'),
+    });
+  await page.getByRole('button', { name: 'Review changes (2)' }).click();
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText('Updated 2 tool permissions.')).toBeVisible();
+  assert.deepEqual(
+    mcp.get('microsoft-learn').tools.map((t: any) => t.mode),
+    ['lookup', 'lookup', 'off'],
+  );
   assert.deepEqual(errors, []);
   console.log(
-    'Image UI passed: upload/remove, clipboard paste, resize, image-only retry, preview, reload and follow-up.',
+    'Chat UI passed with image previews, edit and resend, sidebar and reading controls, chat organization, per-chat MCP and bulk review.',
   );
 } finally {
   await browser?.close();

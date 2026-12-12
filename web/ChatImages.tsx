@@ -1,3 +1,4 @@
+import { PictureButton } from './ImageViewer.js';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   IMAGE_BYTES,
@@ -79,11 +80,15 @@ export function ImagePreviews({
   disabled: boolean;
   onRemove: (index: number) => void;
 }) {
+  const pictures = images.map((image) => ({
+    src: `data:${image.mimeType};base64,${image.data}`,
+    name: image.name,
+  }));
   return (
     <div className="chat-images draft-images">
       {images.map((image, i) => (
         <figure key={i}>
-          <img src={`data:${image.mimeType};base64,${image.data}`} alt={image.name} />
+          <PictureButton pictures={pictures} index={i} />
           <button
             type="button"
             disabled={disabled}

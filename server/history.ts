@@ -39,15 +39,15 @@ export function displayMessages(messages: unknown[], activeThinking = false): Di
       thinking = [thinking, close < 0 ? raw : raw.slice(0, close)].filter(Boolean).join('\n');
       text = close < 0 ? '' : raw.slice(close + 8).trimStart();
     }
-    let excelProposalId: string | undefined;
+    let linkedId: string | undefined;
     if (
       m.role === 'toolResult' &&
       !m.isError &&
-      ['excel_propose_changes', 'excel_edit_workbook'].includes(String(m.toolName))
+      ['email_prepare', 'excel_propose_changes', 'excel_edit_workbook'].includes(String(m.toolName))
     ) {
       try {
         const result = JSON.parse(text);
-        if (typeof result.id === 'string') excelProposalId = result.id;
+        if (typeof result.id === 'string') linkedId = result.id;
       } catch {
         /* Failed or older non-JSON tool output has no proposal. */
       }
@@ -64,7 +64,11 @@ export function displayMessages(messages: unknown[], activeThinking = false): Di
         thinking: thinking ? thinking.slice(0, 100_000) : undefined,
         thinkingActive: m.role === 'assistant' && (openTag || activeThinking),
         attachments: attached,
-        ...(excelProposalId ? { excelProposalId } : {}),
+        ...(linkedId
+          ? m.toolName === 'email_prepare'
+            ? { emailDraftId: linkedId }
+            : { excelProposalId: linkedId }
+          : {}),
         images:
           (m.role === 'user' || (m.role === 'toolResult' && m.toolName === 'browser_screenshot')) &&
           Array.isArray(m.content)

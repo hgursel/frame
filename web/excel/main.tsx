@@ -1,4 +1,3 @@
-import { EmailDrafts } from '../Email.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api } from '../api.js';
@@ -890,6 +889,7 @@ function App() {
                   )}
                   {state && (
                     <ConversationMessages
+                      showEmails
                       snapshot={state.snapshot}
                       chatId={session.conversationId}
                       connected={connected}
@@ -910,10 +910,6 @@ function App() {
                 {unlinked
                   .filter((p) => p.status === 'pending' || p.status === 'applying')
                   .map(proposalCard)}
-                <EmailDrafts
-                  chatId={session.conversationId}
-                  drafts={state?.snapshot.emails || []}
-                />
                 {state?.snapshot.question && (
                   <QuestionCard
                     key={state.snapshot.question.id}
