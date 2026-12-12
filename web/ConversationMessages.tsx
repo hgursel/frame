@@ -102,7 +102,7 @@ function Activity({
               </React.Fragment>
             ))}
             <br />
-            Manage methods in Admin → Knowledge.
+            Open a linked reference to check the source.
           </div>
         )}
         {!steps.length && !memory?.length && (

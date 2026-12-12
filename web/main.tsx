@@ -1,3 +1,6 @@
+import { DepartmentAdmin, DepartmentAccess } from './Departments.js';
+import { DiagnosticsPanel } from './Diagnostics.js';
+import { WorkflowPicker } from './Workflows.js';
 import { Icon } from './Icon.js';
 import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './ChatLayout.js';
 import { McpSettings, ProjectMcp, ChatMcp, type ChatServer } from './Mcp.js';
@@ -43,6 +46,7 @@ import './refinements.css';
 import './activity.css';
 import './settings.css';
 import './refresh.css';
+import './organization.css';
 
 function Logo() {
   return (
@@ -182,6 +186,7 @@ function Workspace() {
     (nameParts.length > 1 ? Array.from(nameParts.at(-1)!)[0] || '' : '');
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 760);
   const [theme, setTheme] = useAppearance();
+  const [globalSearch, setGlobalSearch] = useState(false);
   const [chatSearch, setChatSearch] = useState('');
   const [archive, setArchive] = useState(false);
   const [rename, setRename] = useState<Conversation>();
@@ -279,6 +284,7 @@ function Workspace() {
     setSnapshot(value);
   };
   const [draft, setDraft] = useState('');
+  const workflow = useRef<HTMLDialogElement>(null);
   const composer = useComposerHeight(draft, page === 'chat');
   const [editing, setEditing] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -348,7 +354,7 @@ function Workspace() {
   const chatList = chats
     .filter(
       (c) =>
-        c.projectId === projectId &&
+        (c.projectId === projectId || (globalSearch && chatSearch.trim())) &&
         !!c.archived === archive &&
         c.title.toLowerCase().includes(chatSearch.toLowerCase()),
     )
@@ -356,6 +362,7 @@ function Workspace() {
   useEffect(() => {
     setArchive(false);
     setChatSearch('');
+    setGlobalSearch(false);
   }, [projectId]);
   useEffect(() => {
     setNewSelection(null);
@@ -864,19 +871,46 @@ function Workspace() {
           value={chatSearch}
           onChange={(e) => setChatSearch(e.target.value)}
         />
+        {chatSearch.trim() && projects.length > 1 && (
+          <label className="search-scope">
+            <input
+              type="checkbox"
+              checked={globalSearch}
+              onChange={(e) => setGlobalSearch(e.target.checked)}
+            />
+            Search all my projects
+          </label>
+        )}
         <nav className="chat-list" aria-label="Conversations">
           {chatList.map((c) => (
             <div className="sidebar-row" key={c.id}>
               <button
                 className={chatId === c.id ? 'selected' : ''}
                 onClick={() => {
+                  if (projectId !== c.projectId) {
+                    if (
+                      (draft || attached.length || chatImages.images.length || pending) &&
+                      !confirm('Discard the current draft and switch projects?')
+                    )
+                      return;
+                    setDraft('');
+                    setAttached([]);
+                    setProjectId(c.projectId);
+                  }
                   setChatId(c.id);
                   setPage('chat');
                   setPending(undefined);
                 }}
               >
                 {c.pinned && <Icon name="pin" size={15} />}
-                <span title={c.title}>{c.title}</span>
+                <span title={c.title}>
+                  {c.title}
+                  {globalSearch && chatSearch.trim() && (
+                    <small className="result-project">
+                      {projects.find((p) => p.id === c.projectId)?.name}
+                    </small>
+                  )}
+                </span>
               </button>
               <SidebarMenu label={`Conversation menu: ${c.title}`}>
                 <button onClick={() => setRename(c)}>
@@ -1295,6 +1329,27 @@ function Workspace() {
                       ))}
                     </div>
                   )}
+                  <WorkflowPicker
+                    dialog={workflow}
+                    onSelect={(text) => {
+                      const prefix = draft ? draft + '\n\n' : '';
+                      if (prefix.length + text.length > 32000) {
+                        setError('There is not enough space for this template in the draft.');
+                        return;
+                      }
+                      setDraft(prefix + text);
+                      requestAnimationFrame(() => {
+                        const box = composer.current;
+                        if (box) {
+                          box.focus();
+                          box.setSelectionRange(
+                            prefix.length + text.indexOf('['),
+                            prefix.length + text.indexOf(']') + 1,
+                          );
+                        }
+                      });
+                    }}
+                  />
                   <textarea
                     ref={composer}
                     rows={1}
@@ -1384,6 +1439,23 @@ function Workspace() {
                         }
                       }}
                     >
+                      <button
+                        type="button"
+                        disabled={
+                          restoring ||
+                          !!pending ||
+                          sending ||
+                          uploading ||
+                          snapshot.running ||
+                          switchingPrivacy
+                        }
+                        onClick={(e) => {
+                          e.currentTarget.closest('details')?.removeAttribute('open');
+                          workflow.current?.showModal();
+                        }}
+                      >
+                        <Icon name="saved" /> Prompt templates
+                      </button>
                       {!isIncognito && (
                         <ChatMcp
                           servers={servers}
@@ -1574,6 +1646,8 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
     'browser',
     'email',
     'scheduled',
+    'departments',
+    'diagnostics',
   ] as const;
   const [tab, setTab] = useState<(typeof tabs)[number]>('model');
   const [visited, setVisited] = useState(new Set<string>(['model']));
@@ -1654,6 +1728,22 @@ function Settings({ onSaved }: { onSaved: () => Promise<void> }) {
           ))}
         </div>
         <div className="settings-content">
+          <div
+            role="tabpanel"
+            id="settings-departments"
+            aria-labelledby="tab-departments"
+            hidden={tab !== 'departments'}
+          >
+            {visited.has('departments') && <DepartmentAdmin />}
+          </div>
+          <div
+            role="tabpanel"
+            id="settings-diagnostics"
+            aria-labelledby="tab-diagnostics"
+            hidden={tab !== 'diagnostics'}
+          >
+            {tab === 'diagnostics' && <DiagnosticsPanel />}
+          </div>
           <div
             id="settings-scheduled"
             role="tabpanel"
@@ -2158,6 +2248,7 @@ function ProjectForm({
                 aria-labelledby="project-tab-knowledge"
                 hidden={tab !== 'knowledge'}
               >
+                <DepartmentAccess key={project.id} projectId={project.id} />
                 <KnowledgeLibraryPanel projectId={project.id} collapsed />
               </div>
               <div

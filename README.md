@@ -27,6 +27,8 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 - **Bring your documents.** Upload Markdown, TXT, CSV, PDF, and DOCX files to the current conversation. They reach the model with your next message; explicitly choose **Add to project knowledge** to reuse a file elsewhere.
 - **Keep useful answers.** Use **Useful → Save to knowledge** on answers and tool results. Review a new Markdown page or an update before saving it.
 - **Maintain knowledge on your schedule.** Run nightly health checks and learn reusable procedures, calculation rules, and parameterized SQL templates from completed chats. Choose review-first or automatic publishing; SQL results never become learned knowledge.
+- **Publish departmental guidance.** In **Admin → Departments**, assign members and publish a read-only page. Members attach it through **Project settings → Knowledge & Library**. Each project and chat remains private.
+- **Check a citation.** Open linked passages in chat. Frame searches headings and overlapping sections of long documents, then checks the current revision and your access when you open a source.
 - **Find the right page faster.** Descriptions, tags, and aliases help small local models retrieve focused knowledge without loading the entire wiki.
 - **Remember useful methods.** Project memory learns recurring tasks and parameterized SQL without saving result values. Keep up to 30 methods per project, review changes, and supply relevant methods directly to future chats. [Configure learning and maintenance →](docs/KNOWLEDGE_MAINTENANCE.md)
 - **Keep the history.** Knowledge pages include revisions and provenance. Export or import a portable **Open Knowledge Format 0.2** bundle with an index, change log, and Frame revision history. Preview imports; conflicting pages update with prior versions preserved.
@@ -37,6 +39,10 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 [Explore the knowledge workflow →](docs/KNOWLEDGE.md)
 
 ### Conversation workspace
+
+- **Start from a template.** Choose **+ → Prompt templates** for policy research, document comparisons, SQL analysis, scheduled reports or IT operations. Edit the draft before sending.
+- **Search conversation titles.** Start typing in the sidebar and select **Search all my projects** to include your other projects. The archive filter still applies.
+- **Monitor local performance.** Open **Admin → Diagnostics** for queue depth, latency, context usage, throughput and tool counts. [Measurement details](docs/MULTIUSER.md#local-diagnostics)
 
 - **Answer focused questions.** Frame can ask up to four questions with choices and custom answers, then continue from your response.
 - **Find files in one place.** Open **Files** for conversation Sources and generated Outputs in a separate panel.

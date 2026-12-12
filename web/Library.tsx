@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { Passage } from '../shared/departments.js';
+import { isPassageUrl } from './passages.js';
 import { api } from './api.js';
 import { RichMarkdown } from './RichMarkdown.js';
 import { DownloadCatalog } from './DownloadCatalog.js';
@@ -12,6 +14,7 @@ export function openLibraryPage(url: string) {
 export function LibraryReader() {
   const dialog = useRef<HTMLDialogElement>(null);
   const sequence = useRef(0);
+  const [passage, setPassage] = useState<Passage>();
   const [content, setContent] = useState<{
     pack: Pick<LibraryPack, 'title' | 'version' | 'reviewedAt' | 'rights'>;
     page: LibraryPage;
@@ -20,12 +23,27 @@ export function LibraryReader() {
   useEffect(() => {
     const open = (event: Event) => {
       const url = (event as CustomEvent<string>).detail;
-      if (!/^\/api\/library\/packs\/[a-z0-9-]+\/\d+\.\d+\.\d+\/pages\/[a-z0-9-]+$/.test(url))
+      if (
+        !isPassageUrl(url) &&
+        !/^\/api\/library\/packs\/[a-z0-9-]+\/\d+\.\d+\.\d+\/pages\/[a-z0-9-]+$/.test(url)
+      )
         return;
       const request = ++sequence.current;
       setContent(undefined);
+      setPassage(undefined);
       setError('');
       dialog.current?.showModal();
+      if (isPassageUrl(url)) {
+        void api<Passage>(url.slice(4)).then(
+          (p) => {
+            if (request === sequence.current) setPassage(p);
+          },
+          (e) => {
+            if (request === sequence.current) setError(e.message);
+          },
+        );
+        return;
+      }
       void api<NonNullable<typeof content>>(url.slice(4)).then(
         (value) => {
           if (request === sequence.current) setContent(value);
@@ -66,6 +84,21 @@ export function LibraryReader() {
           <p className="error" role="alert">
             {error}
           </p>
+        ) : passage ? (
+          <>
+            <span className="settings-eyebrow">
+              {passage.version
+                ? 'Department publication · v' + passage.version
+                : 'Project knowledge'}
+            </span>
+            <h2>{passage.title}</h2>
+            <p className="muted">
+              {passage.publishedAt && 'Published ' + passage.publishedAt.slice(0, 10) + ' · '}
+              {passage.expires && 'Valid through ' + passage.expires + ' · '}Characters{' '}
+              {passage.offset + 1}–{passage.offset + passage.text.length} of {passage.total}
+            </p>
+            <div className="source-passage">{passage.text}</div>
+          </>
         ) : !content ? (
           <p role="status">Opening reference…</p>
         ) : (

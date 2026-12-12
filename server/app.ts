@@ -8,6 +8,7 @@ import { installAuthorization, usernameSchema } from './auth.js';
 import { chatAttachments } from './chat-attachments.js';
 import { chatFilesApi } from './chat-files-api.js';
 import { imagesSchema } from './images.js';
+import { Departments } from './departments.js';
 import { KnowledgeLibrary, libraryApi } from './library/service.js';
 import { ExcelSessions } from './excel/service.js';
 import { excelApi } from './excel/api.js';
@@ -153,6 +154,13 @@ export async function createApp(options: {
   // Enrichment shares one local model with chat, so it pauses instead of competing for it.
   mssql.notes.busy = () => runner.active.size > 0;
   const wiki = new Wiki(knowledge);
+  const departments = new Departments(store);
+  const projectCatalog = async (projectId: string) => [
+    ...(await wiki.catalog(projectId)).map((page) => ({ ...page, projectId })),
+    ...library.catalog(projectId),
+    ...departments.catalog(projectId),
+  ];
+  runner.departmentPages = (id) => departments.catalog(id);
   const maintenance = new Maintenance(store, wiki, runner, backgroundGenerator);
   await maintenance.initialize();
   mssql.notes.methodCatalog = (projectId) => {
@@ -174,7 +182,7 @@ export async function createApp(options: {
   const scheduled = new Scheduled(store, runner, email, async (id, runId, task) => {
     await knowledge.write(task.projectId, async () => {
       const runtime = await python.status();
-      const catalog = [...(await wiki.catalog(task.projectId)), ...library.catalog(task.projectId)];
+      const catalog = await projectCatalog(task.projectId);
       const recalled = recall(
         maintenance.methods,
         mssql,
@@ -334,6 +342,7 @@ export async function createApp(options: {
     store.saveSettings({ ...store.settings(), instructions });
     return { ok: true };
   });
+  app.get('/api/admin/diagnostics', () => runner.diagnosticsSnapshot());
   app.get('/api/admin/model-profiles', () =>
     store.db.prepare('SELECT id,name FROM model_profiles ORDER BY name').all(),
   );
@@ -542,7 +551,7 @@ export async function createApp(options: {
       return knowledge.write(project.id, async () => {
         const documents = await chatAttachments(knowledge, id, project.id, documentIds);
         const runtime = project.toolsEnabled ? await python.status() : undefined;
-        const catalog = [...(await wiki.catalog(project.id)), ...library.catalog(project.id)];
+        const catalog = await projectCatalog(project.id);
         const recent =
           runner
             .snapshot(id)
@@ -696,6 +705,7 @@ export async function createApp(options: {
       }
     },
   );
+  departments.routes(app, projectCatalog);
   mcpApi(app, runner.mcp);
   maintenanceApi(app, maintenance);
   chatFilesApi(app, knowledge, wiki, runner);
@@ -703,7 +713,7 @@ export async function createApp(options: {
   libraryApi(app, library, runner, knowledge);
   libraryDownloadsApi(app, library, options.libraryFetch);
   excelApi(app, excel, runner, knowledge, origin, async (projectId, query) => {
-    const catalog = [...(await wiki.catalog(projectId)), ...library.catalog(projectId)];
+    const catalog = await projectCatalog(projectId);
     return recall(
       maintenance.methods,
       mssql,
