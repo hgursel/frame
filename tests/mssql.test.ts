@@ -393,10 +393,8 @@ test('Schema enrichment validates model output, survives refresh, and never over
     const before = f.generator.calls.length;
     f.mssql.notes.start(f.project.id, config);
     await f.mssql.notes.jobs.get(f.project.id)!.done;
-    assert.equal(
-      f.generator.calls.slice(before).filter((c) => c.includes('"columnNotes"')).length,
-      0,
-    );
+    assert.equal(f.generator.calls.length, before);
+    assert.equal(f.mssql.notes.status(f.project.id).count, status.count);
 
     // Notes outlive a schema refresh, and their aliases are folded back into the new generation.
     f.mssql.schema.start(f.project.id, config);
@@ -1212,6 +1210,125 @@ test('Automatic SQL CSVs stay downloadable inside query results but out of conve
       404,
     );
     assert.equal(f.driver.calls.length, 1, 'Listing/downloading must never rerun SQL');
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('Admin publishes independent read-only SQL knowledge for enabled projects without leaking private searches', async () => {
+  const f = await fixture();
+  try {
+    const p = f.project.id;
+    const route = '/plugins/mssql/publication';
+    f.mssql.save(config);
+    f.mssql.setProject(p, true);
+    f.store.saveSettings({ ...f.store.settings(), modelId: 'test-model' });
+    f.driver.count = 6;
+    const refresh = async () => {
+      f.mssql.schema.start(p, config);
+      await f.mssql.schema.jobs.get(p)!.done;
+    };
+    await refresh();
+    f.generator.gapTarget = 'dbo.Table1';
+    f.mssql.notes.recordGap(p, 'privatephrase', 0);
+    f.mssql.notes.start(p, config);
+    await f.mssql.notes.jobs.get(p)!.done;
+    assert.equal(f.mssql.schema.search(p, ['Dev'], 'privatephrase').total, 1);
+    f.mssql.notes.decide(p, 'Dev', 'dbo', 'Table2', false);
+    f.mssql.notes.decide(p, 'Dev', 'dbo', 'Table3', true);
+    const before = [f.generator.calls.length, f.driver.calls.length];
+    const publish = (version: string | null) => f.auth(route, 'POST', { projectId: p, version });
+    const result = await publish(null);
+    assert.equal(result.statusCode, 200, result.body);
+    const { publication, projects } = result.json();
+    assert.equal(publication.count, 6);
+    assert.equal(projects[0].id, p);
+    assert.equal((await publish(null)).statusCode, 409);
+    assert.equal((await f.auth('/projects/' + p + '/mssql/catalog')).json().usingShared, false);
+    const password = 'reader-test-password';
+    for (const role of ['user', 'admin']) {
+      const username = role + 'reader';
+      f.store.createUser(username, password, role, false);
+      const login = await f.call('/auth/login', 'POST', { username, password });
+      const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+      const call = (url: string, method = 'GET', body?: unknown) =>
+        f.call(url, method, body, cookie);
+      const id = (await call('/projects')).json()[0].id;
+      const path = '/projects/' + id + '/mssql';
+      assert.equal((await call(path + '/catalog')).statusCode, 403);
+      assert.equal((await call('/projects/' + p + '/mssql/catalog')).statusCode, 404);
+      assert.equal(
+        (await call(route, 'POST', { projectId: p, version: publication.version })).statusCode,
+        role === 'user' ? 403 : 404,
+      );
+      f.mssql.setProject(id, true);
+      assert.equal((await call(path + '/catalog')).json().usingShared, true);
+      const chat = f.store.createConversation(id);
+      const search = async (query: string) =>
+        (await f.mssql.invoke(chat.id, randomUUID(), 'schema_search', { query })) as any;
+      assert.equal((await search('privatephrase')).total, 0);
+      assert.equal((await search('cari hesap')).total, 5);
+      assert.equal((await search('readerphrase')).total, 0);
+      assert.equal(f.mssql.notes.gaps(p).length, 1);
+      assert.equal(f.mssql.notes.gaps(id).length, 2);
+      const obj = (await search('Table1')).objects[0];
+      const read = (await f.mssql.invoke(chat.id, randomUUID(), 'schema_read', {
+        id: obj.id,
+      })) as any;
+      assert.match(read.text, /Holds business records/);
+      assert.doesNotMatch(read.text, /privatephrase/);
+      assert.match(f.mssql.knowledgeMap(id), /Dev: Sales/);
+      const pages = (await f.mssql.invoke(chat.id, randomUUID(), 'notes_search', {
+        query: '',
+        kind: 'domain',
+      })) as any;
+      assert.equal(pages.pages.length, 1);
+      assert.equal(
+        (await call(path + '/notes/pages?kind=glossary')).json().pages[0].title,
+        'Table',
+      );
+      assert.equal((await call(path + '/schema', 'POST', {})).statusCode, 409);
+      assert.equal((await call(path + '/notes', 'POST', {})).statusCode, 409);
+      assert.equal((await call(path + '/notes/decide', 'POST', {})).statusCode, 409);
+      const files = unzipSync((await call(path + '/schema/export')).rawPayload);
+      assert.doesNotMatch(
+        Object.values(files)
+          .map((bytes) => strFromU8(bytes))
+          .join(' '),
+        /privatephrase/,
+      );
+      assert.match(strFromU8(files['mssql/' + obj.id + '.md']!), /Holds business records/);
+      assert.equal(
+        (await call(path + '/catalog', 'PUT', { shared: false })).json().usingShared,
+        false,
+      );
+      assert.equal((await call(path + '/schema/status')).json().count, 0);
+      assert.equal(
+        (await call(path + '/catalog', 'PUT', { shared: true })).json().usingShared,
+        true,
+      );
+    }
+    assert.deepEqual([f.generator.calls.length, f.driver.calls.length], before);
+    const catalog = '/projects/' + p + '/mssql/catalog';
+    f.driver.count = 4;
+    await refresh();
+    assert.equal((await f.auth(catalog, 'PUT', { shared: true })).json().usingShared, true);
+    const count = async () =>
+      (await f.auth('/projects/' + p + '/mssql/schema/status')).json().count;
+    assert.equal(await count(), 6);
+    await f.auth(catalog, 'PUT', { shared: false });
+    assert.equal(await count(), 4);
+    const updated = (await publish(publication.version)).json().publication;
+    assert.equal(updated.count, 4);
+    assert.notEqual(updated.version, publication.version);
+    assert.equal((await f.auth(route, 'DELETE', { version: publication.version })).statusCode, 409);
+    assert.equal((await f.auth(route, 'DELETE', { version: updated.version })).statusCode, 200);
+    assert.equal((await f.auth(route)).json().publication, undefined);
+    assert.equal((await publish(null)).statusCode, 200);
+    f.mssql.save({ ...config, server: 'other-sql-host' });
+    assert.equal((await f.auth(route)).json().publication, undefined);
+    f.mssql.save(config);
+    assert.equal((await f.auth(route)).json().publication, undefined);
   } finally {
     await f.cleanup();
   }

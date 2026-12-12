@@ -166,10 +166,11 @@ export async function createApp(options: {
   mssql.notes.methodCatalog = (projectId) => {
     try {
       const settings = mssql.requireProject(projectId);
-      mssql.schema.ensureSource(projectId, settings);
-      if (mssql.schema.status(projectId).state !== 'ready') return [];
+      const source = mssql.catalogId(projectId, settings);
+      mssql.schema.ensureSource(source, settings);
+      if (mssql.schema.status(source).state !== 'ready') return [];
       return maintenance.methods
-        .catalog(projectId, mssql.schema.generation(projectId), (m) => validSqlMethod(mssql, m))
+        .catalog(projectId, mssql.schema.generation(source), (m) => validSqlMethod(mssql, m))
         .filter(
           (m) =>
             m.text.startsWith('Database: ') &&
@@ -337,9 +338,15 @@ export async function createApp(options: {
   const selectedProfile = (query: unknown) =>
     z.object({ profile: z.union([z.uuid(), z.literal('default')]).default('default') }).parse(query)
       .profile;
-  app.put('/api/admin/instructions', (request) => {
-    const { instructions } = z.object({ instructions: z.string().max(16000) }).parse(request.body);
+  // The chat logo belongs to the workspace UI. Keep image data out of model settings.
+  app.get('/api/workspace-logo', () => ({ logo: store.meta('workspace-logo') || '' }));
+  app.put('/api/admin/instructions', { bodyLimit: 1500000 }, (request) => {
+    const { instructions, logo } = z
+      .object({ instructions: z.string().max(16000), logo: z.string().max(1200000).optional() })
+      .parse(request.body);
+    if (logo) imagesSchema.parse([{ mimeType: 'image/png', data: logo }]);
     store.saveSettings({ ...store.settings(), instructions });
+    if (logo !== undefined) store.setMeta('workspace-logo', logo);
     return { ok: true };
   });
   app.get('/api/admin/diagnostics', () => runner.diagnosticsSnapshot());
@@ -731,8 +738,9 @@ export async function createApp(options: {
   wiki.schemaFiles = (id) => {
     try {
       const settings = mssql.requireProject(id);
-      mssql.schema.ensureSource(id, settings);
-      return mssql.exportPages(id, settings.databases);
+      const source = mssql.catalogId(id, settings);
+      mssql.schema.ensureSource(source, settings);
+      return mssql.exportPages(source, settings.databases);
     } catch {
       return {};
     }

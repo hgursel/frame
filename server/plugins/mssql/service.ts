@@ -12,6 +12,7 @@ import type {
   SqlResult,
 } from '../../../shared/plugins.js';
 import { classify, commandSchema, commandText, fail, settingsSchema } from './policy.js';
+import { PublishedCatalog } from './publication.js';
 import { SchemaCache } from './schema.js';
 import { SchemaNotes, factHashOf } from './notes.js';
 import { LocalGenerator, type Generator } from './generate.js';
@@ -39,6 +40,7 @@ type Pending = {
 };
 export class MssqlPlugin extends EventEmitter {
   captureExcelData?: (conversation: string, operation: string, result: SqlResult) => void;
+  readonly publication: PublishedCatalog;
   readonly schema: SchemaCache;
   readonly notes: SchemaNotes;
   readonly pending = new Map<string, Pending>();
@@ -64,6 +66,7 @@ export class MssqlPlugin extends EventEmitter {
       (id) => store.projectSettings(id),
       () => this.driver,
     );
+    this.publication = new PublishedCatalog(store, this.schema, this.notes);
     store.db
       .exec(`CREATE TABLE IF NOT EXISTS project_plugins (projectId TEXT, plugin TEXT, enabled INTEGER NOT NULL, PRIMARY KEY(projectId,plugin));
       CREATE TABLE IF NOT EXISTS mssql_operations (id TEXT PRIMARY KEY, conversationId TEXT, runId TEXT, databaseName TEXT, kind TEXT, sql TEXT, parameters TEXT, status TEXT, at TEXT);`);
@@ -141,6 +144,7 @@ export class MssqlPlugin extends EventEmitter {
     writeFileSync(file + '.tmp', JSON.stringify(s, null, 2), { mode: 0o600 });
     renameSync(file + '.tmp', file);
     if (this.schema.source(prior) !== this.schema.source(s)) {
+      this.publication.replace(prior, this.publication.current(prior)?.version ?? null);
       this.schema.invalidate();
       this.notes.reset();
     }
@@ -157,6 +161,10 @@ export class MssqlPlugin extends EventEmitter {
     this.store.db
       .prepare("INSERT OR REPLACE INTO project_plugins VALUES (?,'mssql',?)")
       .run(id, Number(enabled));
+  }
+  catalogId(id: string, settings = this.settings()) {
+    if (!this.projectEnabled(id)) return id;
+    return this.publication.source(id, settings);
   }
   requireProject(id: string) {
     const s = this.settings();
@@ -193,8 +201,9 @@ export class MssqlPlugin extends EventEmitter {
   async invoke(conversation: string, runId: string, action: string, args: unknown) {
     const projectId = this.store.conversation(conversation)!.projectId;
     const settings = this.requireProject(projectId);
+    const source = this.catalogId(projectId, settings);
     if (action === 'schema_search' || action === 'schema_read' || action === 'notes_search')
-      this.schema.ensureSource(projectId, settings);
+      this.schema.ensureSource(source, settings);
     if (action === 'schema_search') {
       const v = z
         .object({
@@ -202,7 +211,7 @@ export class MssqlPlugin extends EventEmitter {
           offset: z.number().int().min(0).max(50000).default(0),
         })
         .parse(args);
-      const found = this.schema.search(projectId, settings.databases, v.query, v.offset);
+      const found = this.schema.search(source, settings.databases, v.query, v.offset);
       // A search that found nothing names vocabulary the notes are missing; enrichment reads these.
       if (!v.offset && !this.store.conversation(conversation)?.incognito)
         this.notes.recordGap(projectId, v.query, found.total);
@@ -215,13 +224,13 @@ export class MssqlPlugin extends EventEmitter {
           offset: z.number().int().min(0).max(240000).default(0),
         })
         .parse(args);
-      const doc = this.schema.read(projectId, settings.databases, v.id);
-      const page = doc.text + this.notesSection(projectId, doc);
+      const doc = this.schema.read(source, settings.databases, v.id);
+      const page = doc.text + this.notesSection(source, doc);
       return {
         ...doc,
         text: page.slice(v.offset, v.offset + 8000),
         nextOffset: v.offset + 8000 < page.length ? v.offset + 8000 : null,
-        status: this.schema.status(projectId),
+        status: this.schema.status(source),
       };
     }
     if (action === 'notes_search') {
@@ -231,7 +240,7 @@ export class MssqlPlugin extends EventEmitter {
           kind: z.enum(['domain', 'glossary', 'recipe', 'codes', 'any']).default('any'),
         })
         .parse(args);
-      return this.notes.search(projectId, v.query, v.kind);
+      return this.notes.search(source, v.query, v.kind, projectId);
     }
     if (action !== 'query') throw fail('Unknown MSSQL action.');
     if (this.controllers.has(runId)) throw fail('Wait for the current SQL request.', 409);
@@ -395,8 +404,10 @@ export class MssqlPlugin extends EventEmitter {
   }
   knowledgeMap(projectId: string) {
     try {
-      this.schema.ensureSource(projectId, this.requireProject(projectId));
-      return this.notes.map(projectId);
+      const settings = this.requireProject(projectId),
+        source = this.catalogId(projectId, settings);
+      this.schema.ensureSource(source, settings);
+      return this.notes.map(source);
     } catch {
       return '';
     }

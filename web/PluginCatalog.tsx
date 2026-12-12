@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { BrowserSettings } from './Browser.js';
+import { ExcelSettings } from './ExcelSettings.js';
 import { PluginSettings } from './Plugins.js';
 import { ChartsSettings } from './Charts.js';
 import { ReportsSettings } from './Reports.js';
@@ -17,6 +19,18 @@ export function PluginCatalog() {
       label: 'MSSQL',
       description: 'SQL Server connections',
       view: <PluginSettings />,
+    },
+    {
+      id: 'excel',
+      label: 'Frame for Excel',
+      description: 'Workbook add-in',
+      view: <ExcelSettings />,
+    },
+    {
+      id: 'browser',
+      label: 'Frame for Browser',
+      description: 'Chrome extension',
+      view: <BrowserSettings admin />,
     },
   ];
   return (

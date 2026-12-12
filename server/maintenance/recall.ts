@@ -5,6 +5,7 @@ import type { Method, Methods } from './methods.js';
 import { knowledgeContext } from '../knowledge-discovery.js';
 
 export function queryDependencies(sql: MssqlPlugin, projectId: string, text: string) {
+  const source = sql.catalogId(projectId);
   const database = text.split('\n')[0]!.slice(10);
   const dependencies: { id: string; hash: string }[] = [];
   for (const m of text.matchAll(/\b(?:FROM|JOIN)\s+\[([^\]]+)\]\.\[([^\]]+)\]/gi)) {
@@ -12,7 +13,7 @@ export function queryDependencies(sql: MssqlPlugin, projectId: string, text: str
       .prepare(
         'SELECT id,text FROM mssql_schema WHERE projectId=? AND generation=? AND databaseName=? AND schemaName=? COLLATE NOCASE AND name=? COLLATE NOCASE AND obsolete=0',
       )
-      .get(projectId, sql.schema.generation(projectId), database, m[1]!, m[2]!) as any;
+      .get(source, sql.schema.generation(source), database, m[1]!, m[2]!) as any;
     if (!row) return [];
     if (!dependencies.some((d) => d.id === row.id))
       dependencies.push({ id: row.id, hash: factHashOf(row.text) });
@@ -22,9 +23,10 @@ export function queryDependencies(sql: MssqlPlugin, projectId: string, text: str
 export function validSqlMethod(sql: MssqlPlugin, method: Method) {
   try {
     const settings = sql.requireProject(method.projectId);
-    sql.schema.ensureSource(method.projectId, settings);
+    const source = sql.catalogId(method.projectId, settings);
+    sql.schema.ensureSource(source, settings);
     if (
-      sql.schema.status(method.projectId).state !== 'ready' ||
+      sql.schema.status(source).state !== 'ready' ||
       !settings.databases.includes(method.text.split('\n')[0]!.slice(10))
     )
       return false;
@@ -35,12 +37,10 @@ export function validSqlMethod(sql: MssqlPlugin, method: Method) {
           .prepare(
             'SELECT text FROM mssql_schema WHERE projectId=? AND generation=? AND id=? AND obsolete=0',
           )
-          .get(method.projectId, sql.schema.generation(method.projectId), d.id) as any;
+          .get(source, sql.schema.generation(source), d.id) as any;
         return row && factHashOf(row.text) === d.hash;
       });
-    return (
-      !!method.schemaRevision && method.schemaRevision === sql.schema.generation(method.projectId)
-    );
+    return !!method.schemaRevision && method.schemaRevision === sql.schema.generation(source);
   } catch {
     return false;
   }
@@ -55,13 +55,15 @@ export function recall(
   documents: KnowledgePage[],
   contextWindow: number,
 ) {
+  let source = projectId;
   let generation: string | undefined;
   let databases: string[] = [];
   try {
     const settings = sql.requireProject(projectId);
-    sql.schema.ensureSource(projectId, settings);
-    if (sql.schema.status(projectId).state === 'ready') {
-      generation = sql.schema.generation(projectId);
+    source = sql.catalogId(projectId, settings);
+    sql.schema.ensureSource(source, settings);
+    if (sql.schema.status(source).state === 'ready') {
+      generation = sql.schema.generation(source);
       databases = settings.databases;
     }
   } catch {
@@ -88,7 +90,7 @@ export function recall(
           .prepare(
             'SELECT id,schemaName,name,text FROM mssql_schema WHERE projectId=? AND generation=? AND databaseName=? AND schemaName=? COLLATE NOCASE AND name=? COLLATE NOCASE AND obsolete=0',
           )
-          .get(projectId, generation, database, match[1]!, match[2]!) as any;
+          .get(source, generation, database, match[1]!, match[2]!) as any;
         if (!object || seen.has(object.id) || schemaBudget < 500 || schema.length >= 4) continue;
         seen.add(object.id);
         const text = String(object.text).slice(0, Math.min(5000, Math.floor(schemaBudget / 3)));
@@ -103,7 +105,7 @@ export function recall(
     }
   return {
     catalog,
-    reference: { pages: pack, schema, schemaAt: sql.schema.status(projectId).at },
+    reference: { pages: pack, schema, schemaAt: sql.schema.status(source).at },
     ids: pack.filter((p) => learned.some((m) => m.id === p.id)).map((p) => p.id),
   };
 }

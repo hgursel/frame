@@ -285,7 +285,8 @@ export class Maintenance {
         );
       if (
         meta.frame?.maintenance?.schemaRevision &&
-        meta.frame.maintenance.schemaRevision !== this.runner.mssql?.schema.generation(projectId)
+        meta.frame.maintenance.schemaRevision !==
+          this.runner.mssql?.schema.generation(this.runner.mssql.catalogId(projectId))
       )
         this.finding(
           projectId,
@@ -671,7 +672,9 @@ export class Maintenance {
           confirmed,
           ...(unit.kind === 'query'
             ? {
-                schemaRevision: this.runner.mssql?.schema.generation(item.projectId),
+                schemaRevision: this.runner.mssql?.schema.generation(
+                  this.runner.mssql.catalogId(item.projectId),
+                ),
                 schemaSource:
                   this.runner.mssql &&
                   this.runner.mssql.schema.source(this.runner.mssql.settings()),

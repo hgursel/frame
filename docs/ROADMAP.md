@@ -18,6 +18,7 @@ Implemented: local endpoint setup, administrator sign-in, managed projects, chat
 - Project document uploads, preserved sources, bounded PDF/DOCX extraction, Markdown notes and revision history.
 - OKF 0.2 concept files, provenance, cross-links, index/log, and bundle import/export with preview, duplicate skipping, preserved revisions, and rollback.
 - Internal SMTP email with approved domains, editable human-confirmed drafts, shared Markdown/HTML preview and delivery with plain-text alternatives for interactive and scheduled emails, generated-output attachments, persistent send status and duplicate protection; admin-managed display names and email profiles.
+- Rotating first-name greetings, optional workspace logo, compact Files dialog, searchable Users list and separate user editors. Excel and Browser administration are under Plugins.
 - Wide project/admin settings with category navigation, collapsed library references, sidebar username, built-in File/Python tools, opt-in Excel for new projects, admin-only skills, and a private Arena project for each new account.
 - Conversation knowledge search/read, model draft proposals, and reviewed saves/updates from useful answers and tool results.
 - Explicit Python environment installation, tested PDF/DOCX generation, and completed-artifact publication.
@@ -50,12 +51,12 @@ Implemented: local endpoint setup, administrator sign-in, managed projects, chat
 
 ## 0.5 — Built-in MSSQL plugin (implemented)
 
-- One system connection profile with separate read/write SQL logins, database allowlist, default-off mutation/schema/procedure gates, and project toggles.
-- Parsed supported reads; exact, single-use review for changes and administrator-allowlisted procedures; cancellation without automatic replay.
+- One shared read-only SQL login, a database allowlist and per-project opt-in. Writes and procedure execution are disabled for all accounts.
+- Admin-published read-only schema snapshots with current object notes, subject areas and glossary entries. Existing local catalogs remain available. Private methods and search history stay in each project.
 - Paged schema initialization, searchable per-object Markdown knowledge, refresh/cancel, atomic cache publication, obsolete markers, and OKF export outside the normal document quota.
 - Bounded result tables and CSV artifacts. Browser coverage runs through the real Pi SDK with a controlled SQL driver; live SQL Server and local-model acceptance remain to be completed. See [MSSQL](MSSQL.md).
 - Ranked schema search: FTS5 with BM25 over object names, split identifier parts, column names, and descriptions, adjusted by a mechanical importance score, with accent folding and an unranked fallback for caches built before the index.
-- Generated database knowledge: a local model writes per-object notes, subject areas, a glossary, recipes from queries that already ran, and aliases closing recorded search gaps. Output is validated against real column names, stored apart from catalog facts, and labelled with its model and review state. Row sampling was removed by the structural-only knowledge update below. Note quality against a real schema and model is unverified.
+- Generated database knowledge: a local model writes per-object notes, subject areas, a glossary, and aliases closing recorded search gaps. Output is validated against real column names, stored apart from catalog facts, and labelled with its model and review state. Row sampling was removed by the structural-only knowledge update below. Note quality against a real schema and model is unverified.
 
 ## 0.5.1 — SQL knowledge improvements (implemented)
 

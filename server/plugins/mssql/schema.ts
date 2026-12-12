@@ -159,6 +159,25 @@ export class SchemaCache {
         .run(...args);
     this.store.db.prepare(`DELETE FROM mssql_schema WHERE ${where}`).run(...args);
   }
+  removeCatalog(id: string) {
+    this.purge('projectId=?', id);
+    this.store.db.prepare('DELETE FROM mssql_schema_state WHERE projectId=?').run(id);
+    this.ranked.clear();
+  }
+  copyCatalog(id: string, target: string, version: string) {
+    const db = this.store.db;
+    db.prepare(
+      `INSERT INTO mssql_schema (${COLUMNS}) SELECT ?,?,id,databaseName,schemaName,name,kind,text,obsolete,at,rowCount,refCount,importance,summary,label,terms,refs
+      FROM mssql_schema WHERE projectId=? AND generation=? AND obsolete=0`,
+    ).run(target, version, id, this.current(id));
+    db.prepare(
+      'INSERT INTO mssql_schema_state SELECT ?,?,state,count,at,NULL,source FROM mssql_schema_state WHERE projectId=?',
+    ).run(target, version, id);
+    if (this.fts)
+      db.prepare(
+        'INSERT INTO mssql_schema_fts(rowid,name,terms) SELECT rowid,label,terms FROM mssql_schema WHERE projectId=? AND label IS NOT NULL',
+      ).run(target);
+  }
   source(settings: MssqlSettings) {
     return createHash('sha256')
       .update(

@@ -256,6 +256,26 @@ try {
   const project = ctx.store.projects().find((p: any) => p.name === 'Database project');
   schemaId = ctx.mssql.schema.search(project.id, ['Dev'], 'Table1105').objects[0].id;
   const metadataCalls = driver.calls.length;
+  await openAccountPage(page, 'Admin');
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await page.getByRole('button', { name: 'MSSQL plugin', exact: true }).click();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Publish snapshot', exact: true }).click();
+  await expect(page.getByText('Shared SQL knowledge published.')).toBeVisible({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Project menu: Database project', exact: true }).click();
+  await page.getByRole('button', { name: 'Project settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await page.getByRole('button', { name: 'Use shared catalog' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Shared SQL knowledge · Read-only' }),
+  ).toBeVisible();
+  await page.locator('.sql-knowledge summary').filter({ hasText: 'SQL schema knowledge' }).click();
+  await expect(page.getByRole('button', { name: 'Initialize database knowledge' })).toHaveCount(0);
+  await page.getByLabel('Search SQL schema knowledge').fill('Table1105');
+  await page.getByRole('button', { name: 'Dev.dbo.Table1105' }).click();
+  await expect(page.locator('.schema-preview')).not.toContainText('Holds business records');
+  await page.getByRole('button', { name: 'Use project catalog' }).click();
+  await expect(page.getByRole('button', { name: 'Use shared catalog' })).toBeVisible();
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
   const send = async (text: string) => {
     await page.getByRole('textbox', { name: 'Message Frame' }).fill(text);

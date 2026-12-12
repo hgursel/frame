@@ -602,7 +602,8 @@ try {
   await page.setViewportSize({ width: 1100, height: 850 });
   await page.goto(origin);
   await openAccountPage(page, 'Admin');
-  await page.getByRole('tab', { name: 'Frame for Excel', exact: true }).click();
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await page.getByRole('button', { name: 'Frame for Excel plugin', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Frame for Excel', exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download Excel manifest' }).click();

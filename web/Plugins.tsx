@@ -1,3 +1,4 @@
+import { CatalogChoice, PublishSql } from './SqlPublication.js';
 import { ReportsSettings } from './Reports.js';
 import React, { useEffect, useState, useRef } from 'react';
 import { api } from './api.js';
@@ -18,6 +19,7 @@ export function PluginSettings() {
   const [databases, setDatabases] = useState('');
   const [procedures, setProcedures] = useState('');
   const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -46,8 +48,9 @@ export function PluginSettings() {
     <section className="plugin-card">
       <h2>Microsoft SQL Server</h2>
       <p className="muted">Built-in plugin · SQL Authentication</p>
-      <p className="warning">
-        Intended for development databases. Approved SQL operations can modify or delete data.
+      <p className="muted small">
+        Read-only access through the shared SQL login. Frame blocks writes and procedure execution
+        for all users.
       </p>
       <form
         onSubmit={async (e) => {
@@ -91,6 +94,7 @@ export function PluginSettings() {
             setForm(value);
             setPasswords({ read: '', write: '' });
             setClear({ read: false, write: false });
+            setRevision((n) => n + 1);
             setNotice('MSSQL settings saved. Enable the plugin separately for each project.');
           } catch (e) {
             setError((e as Error).message);
@@ -263,6 +267,7 @@ export function PluginSettings() {
           {error}
         </p>
       )}
+      <PublishSql key={revision} />
     </section>
   );
 }
@@ -274,6 +279,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
   const [reportsSystem, setReportsSystem] = useState(false);
   const [charts, setCharts] = useState(false);
   const [chartsSystem, setChartsSystem] = useState(false);
+  const [savedSql, setSavedSql] = useState(false);
   const [savedVersion, setSavedVersion] = useState(0);
   const [enabled, setEnabled] = useState(false),
     [system, setSystem] = useState(false),
@@ -300,6 +306,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
           setBrowserSystem(v.browserSystemEnabled);
           setExcel(v.excel);
           setEnabled(v.mssql);
+          setSavedSql(v.mssql && v.systemEnabled);
           setSystem(v.systemEnabled);
           setCharts(v.charts);
           setReports(v.reports);
@@ -408,6 +415,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
                 charts,
                 reports,
               });
+              setSavedSql(enabled && system);
               setNotice('Project plugins saved.');
               setSavedVersion((v) => v + 1);
             } catch (e) {
@@ -426,22 +434,21 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
           {error}
         </p>
       )}
-      <SqlKnowledge key={`${projectId}-${savedVersion}`} projectId={projectId} />
-      <SqlGeneratedKnowledge key={`generated-${projectId}-${savedVersion}`} projectId={projectId} />
+      {savedSql && (
+        <CatalogChoice key={`${projectId}-${savedVersion}`} projectId={projectId}>
+          {(shared) => (
+            <>
+              <SchemaPanel projectId={projectId} shared={shared} />
+              <SqlGeneratedKnowledge projectId={projectId} shared={shared} />
+            </>
+          )}
+        </CatalogChoice>
+      )}
     </section>
   );
 }
 export function SqlKnowledge({ projectId }: { projectId: string }) {
-  const [enabled, setEnabled] = useState(false),
-    [status, setStatus] = useState<SchemaStatus>(),
-    [query, setQuery] = useState(''),
-    [offset, setOffset] = useState(0),
-    [objects, setObjects] = useState<SchemaObject[]>([]),
-    [total, setTotal] = useState(0),
-    [selected, setSelected] = useState<SchemaObject>(),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  const selectedRequest = useRef(0);
+  const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let live = true;
     void api<{ mssql: boolean; systemEnabled: boolean }>(`/projects/${projectId}/plugins`)
@@ -451,13 +458,33 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
       .catch(() => {});
     return () => {
       live = false;
-      selectedRequest.current++;
     };
   }, [projectId]);
+  return enabled ? (
+    <CatalogChoice projectId={projectId} key={projectId}>
+      {(shared) => <SchemaPanel projectId={projectId} shared={shared} />}
+    </CatalogChoice>
+  ) : null;
+}
+function SchemaPanel({ projectId, shared }: { projectId: string; shared: boolean }) {
+  const [status, setStatus] = useState<SchemaStatus>(),
+    [query, setQuery] = useState(''),
+    [offset, setOffset] = useState(0),
+    [objects, setObjects] = useState<SchemaObject[]>([]),
+    [total, setTotal] = useState(0),
+    [selected, setSelected] = useState<SchemaObject>(),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const selectedRequest = useRef(0);
+  useEffect(
+    () => () => {
+      selectedRequest.current++;
+    },
+    [projectId],
+  );
   const refresh = async () =>
     setStatus(await api<SchemaStatus>(`/projects/${projectId}/mssql/schema/status`));
   useEffect(() => {
-    if (!enabled) return;
     let live = true;
     const poll = () =>
       void api<SchemaStatus>(`/projects/${projectId}/mssql/schema/status`)
@@ -473,9 +500,8 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
       live = false;
       clearInterval(timer);
     };
-  }, [enabled, projectId]);
+  }, [projectId]);
   useEffect(() => {
-    if (!enabled) return;
     let live = true;
     const timer = setTimeout(() => {
       void api<{ objects: SchemaObject[]; total: number }>(
@@ -496,7 +522,7 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [enabled, projectId, query, offset, status?.at, status?.state]);
+  }, [projectId, query, offset, status?.at, status?.state]);
   const reviewNote = async (accept: boolean) => {
     if (!selected) return;
     const n = ++selectedRequest.current;
@@ -518,15 +544,14 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
       if (n === selectedRequest.current) setError((error as Error).message);
     }
   };
-  if (!enabled) return null;
   return (
     <details className="sql-knowledge">
       <summary>
         SQL schema knowledge {status ? `· ${status.count} objects · ${status.state}` : ''}
       </summary>
       <p className="muted small">
-        Cached structure only. Business notes remain in your Markdown pages. Initialization imports
-        visible tables, views, keys, relationships, indexes, and procedure parameters.
+        Tables, views, keys, relationships, indexes and procedure parameters from the SQL Server
+        catalog.
       </p>
       {status?.progress && (
         <p role="status">
@@ -546,24 +571,26 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
         <p className="notice">Schema may have changed. Refresh before relying on it.</p>
       )}
       <div className="button-row">
-        <button
-          disabled={busy || status?.state === 'running'}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              await api(`/projects/${projectId}/mssql/schema`, 'POST', {});
-              await refresh();
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {status?.count ? 'Refresh schema' : 'Initialize database knowledge'}
-        </button>
-        {status?.state === 'running' && (
+        {!shared && (
+          <button
+            disabled={busy || status?.state === 'running'}
+            onClick={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                await api(`/projects/${projectId}/mssql/schema`, 'POST', {});
+                await refresh();
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {status?.count ? 'Refresh schema' : 'Initialize database knowledge'}
+          </button>
+        )}
+        {!shared && status?.state === 'running' && (
           <button
             onClick={() =>
               void api(`/projects/${projectId}/mssql/schema/cancel`, 'POST', {})
@@ -624,7 +651,7 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
           </h3>
           {selected.obsolete && <p>Obsolete or no longer visible.</p>}
           <RichMarkdown text={selected.text} />
-          {selected.text.includes('## Notes') && (
+          {!shared && selected.text.includes('## Notes') && (
             <div className="button-row">
               <button onClick={() => void reviewNote(true)}>Mark note reviewed</button>
               <button onClick={() => void reviewNote(false)}>Reject note</button>
@@ -640,8 +667,13 @@ export function SqlKnowledge({ projectId }: { projectId: string }) {
     </details>
   );
 }
-export function SqlGeneratedKnowledge({ projectId }: { projectId: string }) {
-  const [enabled, setEnabled] = useState(false);
+function SqlGeneratedKnowledge({
+  projectId,
+  shared = false,
+}: {
+  projectId: string;
+  shared?: boolean;
+}) {
   const [status, setStatus] = useState<NotesStatus>(),
     [pages, setPages] = useState<NotesPage[]>([]),
     [gaps, setGaps] = useState<{ term: string; seen: number; resolved?: string }[]>([]),
@@ -649,16 +681,6 @@ export function SqlGeneratedKnowledge({ projectId }: { projectId: string }) {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   useEffect(() => {
-    let live = true;
-    void api<{ mssql: boolean; systemEnabled: boolean }>(`/projects/${projectId}/plugins`)
-      .then((v) => live && setEnabled(v.mssql && v.systemEnabled))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [projectId]);
-  useEffect(() => {
-    if (!enabled) return;
     let live = true;
     const poll = () =>
       void api<NotesStatus>(`/projects/${projectId}/mssql/notes/status`)
@@ -670,9 +692,8 @@ export function SqlGeneratedKnowledge({ projectId }: { projectId: string }) {
       live = false;
       clearInterval(timer);
     };
-  }, [enabled, projectId]);
+  }, [projectId]);
   useEffect(() => {
-    if (!enabled) return;
     let live = true;
     const timer = setTimeout(() => {
       void api<{ pages: NotesPage[] }>(
@@ -688,20 +709,16 @@ export function SqlGeneratedKnowledge({ projectId }: { projectId: string }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [enabled, projectId, query, status?.at, status?.state]);
-  if (!enabled) return null;
+  }, [projectId, query, status?.at, status?.state]);
   return (
     <details className="sql-knowledge">
       <summary>
         Generated database knowledge {status ? `· ${status.count} items · ${status.state}` : ''}
       </summary>
       <p className="muted small">
-        A local model reads the cached catalog and writes subject areas, a glossary of repeated
-        abbreviations, per-object notes, and recipes from queries that already ran. All of it is
-        interpretation, not catalog fact, and is labelled with the model that wrote it. Notes are
-        validated against real column names before they are stored. Objects are processed one at a
-        time, with a fresh bounded request for each. Completed object notes are saved immediately;
-        running again skips unchanged notes.
+        The local model explains objects, subject areas and recurring terms from catalog metadata.
+        Verify interpretations against the schema. Reusable query methods stay private to this
+        project.
       </p>
       {status?.progress && (
         <p role="status">
@@ -713,23 +730,25 @@ export function SqlGeneratedKnowledge({ projectId }: { projectId: string }) {
       )}
       {status?.error && <p className="error">{status.error}</p>}
       <div className="button-row">
-        <button
-          disabled={busy || status?.state === 'running'}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              await api(`/projects/${projectId}/mssql/notes`, 'POST', {});
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {status?.count ? 'Update generated knowledge' : 'Generate database knowledge'}
-        </button>
-        {status?.state === 'running' && (
+        {!shared && (
+          <button
+            disabled={busy || status?.state === 'running'}
+            onClick={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                await api(`/projects/${projectId}/mssql/notes`, 'POST', {});
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {status?.count ? 'Update generated knowledge' : 'Generate database knowledge'}
+          </button>
+        )}
+        {!shared && status?.state === 'running' && (
           <button
             onClick={() =>
               void api(`/projects/${projectId}/mssql/notes/cancel`, 'POST', {}).catch((e) =>

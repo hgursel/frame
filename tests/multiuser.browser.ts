@@ -34,6 +34,26 @@ try {
     await expect(admin.getByRole('tab', { name, exact: true })).toHaveCount(0);
   await expect(admin.getByLabel('Context window', { exact: true })).toBeVisible();
   await expect(admin.getByText('Personal workspaces', { exact: true })).toHaveCount(0);
+  await admin.getByRole('tab', { name: 'Instructions', exact: true }).click();
+  const logo = await admin.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 260;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#205543';
+    ctx.font = 'bold 180px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Example', 512, 190);
+    return canvas.toDataURL().split(',')[1]!;
+  });
+  await admin.getByLabel('Upload company logo').setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(logo, 'base64'),
+  });
+  await expect(admin.getByAltText('Company logo preview')).toBeVisible();
+  await admin.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await expect(admin.getByText('Settings saved. New tasks use this configuration.')).toBeVisible();
   await admin.getByRole('tab', { name: 'Skills', exact: true }).click();
   await expect(admin.getByRole('heading', { name: 'Document tools', exact: true })).toBeVisible();
   await openAccountPage(admin, 'Settings');
@@ -41,6 +61,7 @@ try {
   await expect(admin.getByRole('tab', { name: 'Users', exact: true })).toHaveCount(0);
   await openAccountPage(admin, 'Admin');
   await admin.getByRole('tab', { name: 'Users', exact: true }).click();
+  await admin.getByRole('button', { name: 'Add user', exact: true }).click();
   await admin.getByLabel('Username', { exact: true }).fill('alice');
   await admin.getByLabel('Temporary password', { exact: true }).fill('alice-temporary-password');
   await admin
@@ -52,6 +73,11 @@ try {
   await expect(
     admin.getByText('Account created. Share the username and temporary password with the user.'),
   ).toBeVisible();
+  await admin.getByLabel('Search users').fill('MARIE');
+  await expect(admin.getByRole('button', { name: 'Edit admin' })).toHaveCount(0);
+  await expect(admin.getByRole('button', { name: 'Edit alice' })).toBeVisible();
+  await admin.getByLabel('Search users').clear();
+  await admin.screenshot({ path: '/tmp/frame-directory.png' });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const alice = await context.newPage();
   alice.on('pageerror', (e) => errors.push(e.message));
@@ -75,6 +101,30 @@ try {
   await alice.getByLabel('New password').fill('alice-browser-password');
   await alice.getByRole('button', { name: 'Change password' }).click();
   await expect(alice.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  await expect(
+    alice.getByRole('heading', {
+      name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/,
+    }),
+  ).toBeVisible();
+  await expect(alice.getByAltText('Company logo', { exact: true })).toBeVisible();
+  const greeting = alice.locator('.welcome h1');
+  const firstGreeting = await greeting.innerText();
+  await alice.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await expect(greeting).not.toHaveText(firstGreeting);
+  const rendered = alice.getByAltText('Company logo', { exact: true });
+  await expect(rendered).toBeVisible();
+  await expect
+    .poll(() => rendered.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBe(720);
+  const mark = await rendered.boundingBox();
+  const heading = await greeting.boundingBox();
+  assert(
+    mark &&
+      heading &&
+      mark.y + mark.height <= heading.y &&
+      Math.abs(mark.x + mark.width / 2 - heading.x - heading.width / 2) < 1,
+  );
+  await alice.screenshot({ path: '/tmp/frame-greeting.png' });
   await openAccountPage(alice, 'Settings');
   await expect(alice.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await expect(alice.getByRole('tab', { name: 'Model', exact: true })).toHaveCount(0);
@@ -111,7 +161,9 @@ try {
   await expect(menu).toHaveCount(0);
   await expect(accountMenu).toBeFocused();
   await accountMenu.click();
-  await alice.getByRole('heading', { name: 'Your knowledge. Your infrastructure.' }).click();
+  await alice
+    .getByRole('heading', { name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/i })
+    .click();
   await expect(menu).toHaveCount(0);
 
   // Exercise creation through the interface, then compare both signed-in contexts.
@@ -261,7 +313,9 @@ try {
     beforeHome,
   );
   await expect(
-    alice.getByRole('heading', { name: 'Your knowledge. Your infrastructure.' }),
+    alice.getByRole('heading', {
+      name: /^((Hi|Welcome back), Alice|Ready to get started, Alice[?])$/i,
+    }),
   ).toBeVisible();
   // Touch users can open the same menu and navigate without hover.
   const touchContext = await browser.newContext({
