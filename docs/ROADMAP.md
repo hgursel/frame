@@ -1,5 +1,9 @@
 # Development roadmap
 
+## Thinking levels (implemented)
+
+Each model profile can define a default and a set of slider positions for the web composer. Chat overrides are validated against the current profile. Tests use local OpenAI-compatible fixtures. Check the supported values on each deployed server and model.
+
 ## SQL knowledge management and admin dashboard (implemented)
 
 - Declared foreign-key paths, incremental metadata refresh, human glossary and column guidance, and object-note coverage.

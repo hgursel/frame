@@ -49,6 +49,8 @@ import './refresh.css';
 import './organization.css';
 import './workspace-admin.css';
 import './sql-dashboard.css';
+import { ThinkingEditor, ThinkingSlider } from './Thinking.js';
+import './thinking.css';
 import { Dashboard } from './Dashboard.js';
 
 function Logo() {
@@ -351,7 +353,9 @@ function Workspace() {
   );
   const [servers, setServers] = useState<ChatServer[]>([]);
   const [newSelection, setNewSelection] = useState<string[] | null>(null);
-  const [savingMcp, setSavingMcp] = useState(false);
+  const [savingControls, setSavingControls] = useState(false);
+  const [draftLevel, setDraftLevel] = useState<string>();
+  const [incognitoLevel, setIncognitoLevel] = useState<string>();
   const activeChat = chats.find((c) => c.id === chatId);
   const selection = chatId ? activeChat?.mcpServers : newSelection;
   const chatList = chats
@@ -369,6 +373,7 @@ function Workspace() {
   }, [projectId]);
   useEffect(() => {
     setNewSelection(null);
+    setDraftLevel(undefined);
     if (editing) {
       setEditing(false);
       setDraft('');
@@ -394,18 +399,21 @@ function Workspace() {
     const chat = await api<Conversation>(`/conversations/${id}`, 'PATCH', patch);
     setChats((list) => list.map((c) => (c.id === id ? chat : c)));
   }
-  async function changeMcp(ids: string[] | null) {
+  async function changeControls(patch: Pick<Conversation, 'mcpServers' | 'thinkingLevel'>) {
     if (!chatId) {
-      setNewSelection(ids);
+      if (patch.mcpServers !== undefined) setNewSelection(patch.mcpServers);
+      if (patch.thinkingLevel) setDraftLevel(patch.thinkingLevel);
       return;
     }
-    setSavingMcp(true);
+    setSavingControls(true);
     try {
-      await updateChat(chatId, { mcpServers: ids });
+      await updateChat(chatId, patch);
+      if (isIncognito && currentChat.current === chatId)
+        setIncognitoLevel(patch.thinkingLevel ?? undefined);
     } catch (e) {
       if (currentChat.current === chatId) setError((e as Error).message);
     } finally {
-      setSavingMcp(false);
+      setSavingControls(false);
     }
   }
   async function editMessage(message: ChatSnapshot['messages'][number]) {
@@ -440,7 +448,7 @@ function Workspace() {
     !!projectId &&
     !switchingPrivacy &&
     !restoring &&
-    !savingMcp &&
+    !savingControls &&
     !sending &&
     !pending &&
     !uploading &&
@@ -465,6 +473,11 @@ function Workspace() {
     setProjects(p);
     setChats(c);
     setSettings(s);
+    setDraftLevel((level) =>
+      s.thinking?.enabled && s.thinking.levels.some((l) => l.enabled && l.value === level)
+        ? level
+        : undefined,
+    );
     const linked = new URLSearchParams(location.search).get('conversation');
     if (linked && !currentChat.current) {
       const selected = c.find((chat) => chat.id === linked);
@@ -602,7 +615,7 @@ function Workspace() {
       setPending(undefined);
     }
   }, [chatId, incognitoId]);
-  const newChat = async (temporary = false) => {
+  const newChat = async (temporary = false, thinkingLevel?: string) => {
     if (!projectId) {
       setPage('project');
       return;
@@ -611,6 +624,7 @@ function Workspace() {
     const chat = await api<Conversation>('/conversations', 'POST', {
       projectId,
       incognito: temporary,
+      thinkingLevel,
       mcpServers: temporary ? null : newSelection,
     });
     if (!temporary) setChats((prev) => [chat, ...prev]);
@@ -621,6 +635,7 @@ function Workspace() {
     setArchive(false);
     setChatSearch('');
     setIncognitoId(temporary ? chat.id : '');
+    setIncognitoLevel(temporary ? (chat.thinkingLevel ?? undefined) : undefined);
     setChatId(chat.id);
     currentChat.current = chat.id;
     setPage('chat');
@@ -628,7 +643,7 @@ function Workspace() {
   };
   const submit = async () => {
     if (
-      savingMcp ||
+      savingControls ||
       restoring ||
       (!draft.trim() && !chatImages.images.length && !attached.length && !pending) ||
       sending ||
@@ -640,7 +655,7 @@ function Workspace() {
     setSending(true);
     setError('');
     try {
-      const id = pending?.chatId || chatId || (await newChat());
+      const id = pending?.chatId || chatId || (await newChat(false, draftLevel));
       if (!id) return;
       const request = pending || {
         id: requestId(),
@@ -778,6 +793,7 @@ function Workspace() {
             }
             currentChat.current = '';
             setChatId('');
+            setDraftLevel(undefined);
             setPage('chat');
             setDraft('');
             setAttached([]);
@@ -1063,7 +1079,10 @@ function Workspace() {
                   setSwitchingPrivacy(true);
                   setError('');
                   try {
-                    await newChat(!isIncognito);
+                    await newChat(
+                      !isIncognito,
+                      isIncognito ? incognitoLevel : (activeChat?.thinkingLevel ?? draftLevel),
+                    );
                   } catch (e) {
                     setError((e as Error).message);
                   } finally {
@@ -1424,7 +1443,7 @@ function Workspace() {
                         )
                       }
                       onUploadFiles={async (files) => {
-                        const id = chatId || (await newChat());
+                        const id = chatId || (await newChat(false, draftLevel));
                         if (!id) throw new Error('Choose a project first.');
                         try {
                           for (const file of files) {
@@ -1467,7 +1486,7 @@ function Workspace() {
                           servers={servers}
                           selection={selection}
                           disabled={
-                            savingMcp ||
+                            savingControls ||
                             sending ||
                             !!pending ||
                             snapshot.running ||
@@ -1475,10 +1494,34 @@ function Workspace() {
                             switchingPrivacy ||
                             restoring
                           }
-                          change={changeMcp}
+                          change={(ids) => changeControls({ mcpServers: ids })}
                         />
                       )}
                     </AttachmentPicker>
+                    {settings?.thinking?.enabled && (
+                      <ThinkingSlider
+                        key={projectId + ':' + chatId}
+                        config={settings.thinking}
+                        choice={
+                          isIncognito
+                            ? incognitoLevel
+                            : chatId
+                              ? activeChat?.thinkingLevel
+                              : draftLevel
+                        }
+                        disabled={
+                          !projectId ||
+                          savingControls ||
+                          sending ||
+                          !!pending ||
+                          snapshot.running ||
+                          uploading ||
+                          switchingPrivacy ||
+                          restoring
+                        }
+                        onSelect={(thinkingLevel) => void changeControls({ thinkingLevel })}
+                      />
+                    )}
                     {!isIncognito && !!servers.length && (
                       <span className="mcp-count" title="Change servers in the + menu">
                         <Icon name="plug" size={14} /> MCP ·{' '}
@@ -1505,7 +1548,7 @@ function Workspace() {
                         className="send"
                         disabled={
                           sending ||
-                          savingMcp ||
+                          savingControls ||
                           restoring ||
                           uploading ||
                           switchingPrivacy ||
@@ -1613,7 +1656,11 @@ function Settings({ onSaved, configured }: { onSaved: () => Promise<void>; confi
       const saved = await api<PublicSettings>(
         `/admin/model-profiles/${id === 'new' ? 'default' : id}`,
       );
-      setForm(id === 'new' ? { ...saved, baseUrl: '', modelId: '', hasApiKey: false } : saved);
+      setForm(
+        id === 'new'
+          ? { ...saved, baseUrl: '', modelId: '', hasApiKey: false, thinking: undefined }
+          : saved,
+      );
       setProfile(id);
       setKey('');
       setClear(false);
@@ -1966,6 +2013,10 @@ function Settings({ onSaved, configured }: { onSaved: () => Promise<void>; confi
                 />
                 Model supports tool calling
               </label>
+              <ThinkingEditor
+                config={form.thinking}
+                change={(thinking) => setForm({ ...form, thinking })}
+              />
               <fieldset className="context-settings">
                 <legend>Context management</legend>
                 <label className="checkbox">

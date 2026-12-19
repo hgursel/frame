@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 const { createApp } = await import(new URL('../dist/server/app.js', import.meta.url).href);
 let heldConnectionsClosed = 0;
 let followupRequests = 0;
+const efforts: string[] = [];
 const model = createServer(async (request, response) => {
   let raw = '';
   for await (const chunk of request) raw += chunk;
@@ -18,6 +19,7 @@ const model = createServer(async (request, response) => {
     'Selected document must reach the local model',
   );
   const body = JSON.parse(raw);
+  efforts.push(body.reasoning_effort);
   const lastUser = [...body.messages].reverse().find((m: any) => m.role === 'user');
   const lastText = JSON.stringify(lastUser?.content);
   const chunk = (delta: object, finish: string | null = null) =>
@@ -149,6 +151,14 @@ try {
     .getByLabel('Endpoint URL')
     .fill(`http://127.0.0.1:${(model.address() as { port: number }).port}/v1`);
   await page.getByLabel('Model ID', { exact: true }).fill('local-test-model');
+  await page.getByLabel('Enable thinking slider').check();
+  await page.getByLabel('Enable Medium', { exact: true }).check();
+  await page.getByLabel('Enable Max', { exact: true }).check();
+  await page.getByLabel('Default to Medium').check();
+  if (process.env.FRAME_SCREENSHOT)
+    await page
+      .locator('.thinking-editor')
+      .screenshot({ path: process.env.FRAME_SCREENSHOT.replace('.png', '-levels.png') });
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Settings saved' }).waitFor();
   assert.equal(
@@ -200,6 +210,9 @@ try {
   await expect(page.locator('.empty-chat .composer')).toBeVisible();
   await expect(page.locator('.workspace-logo')).toBeVisible();
   await expect(page.locator('.composer-metrics .context-control')).toBeVisible();
+  const levelButton = page.getByRole('button', { name: /^Thinking level,/ });
+  await expect(levelButton).toHaveText('Medium');
+  await expect(page.locator('.composer')).not.toContainText('local-test-model');
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Review our migration plan.');
   if (process.env.FRAME_SCREENSHOT)
     await page.screenshot({ path: process.env.FRAME_SCREENSHOT, fullPage: true });
@@ -409,6 +422,16 @@ try {
   await page.locator('.activity > summary').click();
   await expect(page.getByLabel('Model thinking')).toContainText('Comparing the migration steps.');
   await expect(page.getByLabel('Model thinking')).toBeVisible();
+  assert.deepEqual(efforts, ['medium']);
+  await levelButton.click();
+  const slider = page.getByRole('slider', { name: 'Thinking level' });
+  await slider.press('End');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Max');
+  await expect(levelButton).toBeEnabled();
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({ path: process.env.FRAME_SCREENSHOT.replace('.png', '-thinking.png') });
+  await slider.press('Escape');
+  await expect(slider).toHaveCount(0);
   // A resumed conversation must advance through reasoning, tool arguments, and response.
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Follow-up tool check');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -470,6 +493,7 @@ try {
       path: process.env.FRAME_SCREENSHOT.replace('.png', '-activity.png'),
       fullPage: true,
     });
+  assert.deepEqual(efforts.slice(1), ['max', 'max', 'max']);
   assert.equal(followupRequests, 3, 'One follow-up plus two continuations after tools');
   // Simulate an unavailable live stream. HTTP reconciliation must still update and stop.
   await page.route('**/api/conversations/*/events', (route) => route.abort());
@@ -478,6 +502,7 @@ try {
   await expect(page.getByText('Follow-up result arrived.', { exact: true })).toBeVisible();
   await expect(page.locator('.response-turn').last().locator('.activity')).toHaveCount(3);
   await expect(page.locator('.activity-running')).toHaveCount(0);
+  await expect(levelButton).toHaveText('Max');
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Hold until stopped');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.locator('.activity-running .activity-status')).toContainText('reconnecting');
@@ -513,7 +538,21 @@ try {
   if (await closeNavigation.isVisible())
     await closeNavigation.click({ position: { x: 370, y: 400 } });
   assert(await page.getByRole('textbox', { name: 'Message Frame' }).isVisible());
+  await levelButton.click();
+  const track = await slider.boundingBox();
+  assert(track && track.x >= 0 && track.x + track.width <= 390);
+  await page.mouse.move(track.x + track.width - 8, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + 8, track.y + track.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(levelButton).toHaveText('Off');
+  await expect(levelButton).toBeEnabled();
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-thinking-mobile.png'),
+    });
   await page.getByLabel('Context usage', { exact: true }).click();
+  await expect(slider).toHaveCount(0);
   await expect(page.getByText('Conversation context', { exact: true })).toBeVisible();
   if (process.env.FRAME_SCREENSHOT)
     await page.screenshot({

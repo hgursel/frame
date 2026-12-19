@@ -168,6 +168,10 @@ In **Admin → MCP**, search by name or description, select tools individually o
 
 ### Chat controls
 
+**Thinking level** is optional for each server profile in **Admin → Model → Thinking**. Enable the slider, check only the levels your server and model support, and select one enabled default. Edit the chat labels and exact API values or add a custom level. The rows run from left to right on the slider. The usual parameter is `reasoning_effort`. Frame supports top-level string fields named `thinking` or `reasoning`, optionally followed by underscore-separated words. Verify these values against the endpoint. The connection test only lists models.
+
+Open the level beside **+** and drag the slider or use the arrow keys. Saved chats remember changes. New chats, scheduled tasks and chats whose selection is unavailable use the current profile default. With just one enabled level Frame sends it without showing a slider. With controls disabled, Frame leaves effort to the server. This setting applies to agent turns, including tool continuations. Background knowledge generation and context summarization keep their existing behavior.
+
 - **+ → MCP** turns project-enabled servers on or off for this conversation. Expand **Servers for this chat** to select individual servers. Changes apply to future messages. New chats inherit the project configuration and schedules continue to use approved project lookup tools. Incognito chats have no MCP access.
 - Use the conversation menu to rename, pin, archive or restore a chat. The archive icon beside **Conversations** switches between active and archived chats. Archiving only changes the list view. It does not stop work or exclude a chat from project learning.
 - Drag the sidebar edge or focus it and use the arrow keys. Double-click to reset it. **Wide reading mode** gives tables and code more room. Both desktop preferences are saved per account in this browser.

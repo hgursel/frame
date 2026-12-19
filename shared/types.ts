@@ -4,6 +4,7 @@ import type { SkillEntry } from './skills.js';
 import type { ChartRef } from './charts.js';
 import type { SqlApproval, SqlResult } from './plugins.js';
 export interface ModelSettings {
+  thinking?: import('./thinking.js').ThinkingSettings;
   maxConcurrentRequests?: number;
   supportsImages?: boolean;
   supportsTools?: boolean;
@@ -30,6 +31,7 @@ export interface Project {
   toolsEnabled: boolean;
 }
 export interface Conversation {
+  thinkingLevel?: string | null;
   pinned?: boolean;
   archived?: boolean;
   /** Null inherits all project-enabled MCP servers. An empty list disables MCP. */
@@ -104,6 +106,7 @@ export interface ChatMetrics {
   };
 }
 export interface WorkerInput {
+  thinkingLevel?: string | null;
   mcp?: import('./mcp.js').McpRunTool[];
   browser?: boolean;
   scheduling?: { timezone: string; now: string };

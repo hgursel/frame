@@ -1,0 +1,138 @@
+.composer-footer:has(.thinking-control) {
+  position: relative;
+  justify-content: flex-start;
+}
+.composer-footer:has(.thinking-control) .send {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.thinking-control {
+  min-width: 0;
+}
+.thinking-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 20px;
+  padding: 8px 11px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.thinking-trigger span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.thinking-popover {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 0;
+  z-index: 8;
+  width: min(288px, 100%);
+  padding: 16px 18px;
+  color: var(--ink);
+  background: var(--canvas);
+  box-shadow: 0 6px 30px #0002;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.thinking-popover > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.thinking-popover strong {
+  color: var(--accent);
+  text-align: right;
+  max-width: 55%;
+}
+.thinking-popover input[type='range'] {
+  display: block;
+  margin: 7px 0 0;
+  height: 34px;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  border: 0;
+  box-shadow: none;
+}
+.thinking-popover input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.thinking-stops {
+  margin: 6px 6px;
+}
+.thinking-stops span {
+  width: 4px;
+  height: 4px;
+  background: var(--subtle);
+  border-radius: 50%;
+}
+.thinking-ends {
+  font-size: 12px;
+  color: var(--subtle);
+  font-weight: 400;
+}
+.thinking-ends span:last-child {
+  text-align: right;
+}
+.thinking-editor {
+  min-width: 0;
+}
+.level-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) 54px 32px;
+  gap: 8px;
+  margin: 6px 0;
+  align-items: center;
+}
+.level-head {
+  color: var(--subtle);
+  font-size: 12px;
+}
+.level-head span:nth-child(1),
+.level-head span:nth-child(4) {
+  text-align: center;
+}
+.level-row input {
+  min-width: 0;
+  padding: 8px;
+  font-size: 13px;
+}
+.level-row input:is([type='checkbox'], [type='radio']) {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  justify-self: center;
+  accent-color: var(--accent);
+}
+.level-row button {
+  padding: 6px;
+  border: none;
+  color: var(--subtle);
+}
+.thinking-editor .add-level {
+  margin-top: 10px;
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .settings-page .thinking-editor {
+    padding-inline: 8px;
+  }
+  .level-row {
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 46px 24px;
+    gap: 4px;
+  }
+  .level-row input {
+    padding-inline: 4px;
+  }
+}

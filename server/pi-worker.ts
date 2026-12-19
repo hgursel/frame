@@ -1,3 +1,4 @@
+import { selectedLevel } from '../shared/thinking.js';
 import { mcpTools } from './mcp/tools.js';
 import { browserTools, browserInstructions } from './browser/tools.js';
 import { scheduleTool, scheduledEmailTool, scheduledFailureTool } from './scheduled-tools.js';
@@ -351,6 +352,18 @@ async function run(input: WorkerInput): Promise<WorkerCompletion> {
       : SessionManager.open(input.sessionFile, path.dirname(input.sessionFile), input.cwd),
   });
   session = created.session;
+  // Pi's fixed effort enum cannot represent arbitrary server values or distinguish
+  // omitting the field from sending an explicit off value. Preserve its other hooks.
+  const level = selectedLevel(settings.thinking, input.thinkingLevel);
+  if (settings.thinking && level) {
+    const { parameter } = settings.thinking;
+    const previous = session.agent.onPayload;
+    session.agent.onPayload = async (payload, target) => {
+      const body = (await previous?.(payload, target)) ?? payload;
+      if (!body || typeof body !== 'object') throw new Error('Invalid chat request.');
+      return { ...body, [parameter]: level.value };
+    };
+  }
   const metrics: ChatMetrics = emptyMetrics(settings);
   const branch = session.sessionManager.getBranch();
   const compactions = branch.filter((e) => e.type === 'compaction');

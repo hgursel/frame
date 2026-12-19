@@ -727,6 +727,7 @@ export class Runner extends EventEmitter {
           : undefined,
         artifactDir: this.store.artifacts(conversation),
         settings,
+        thinkingLevel: scheduledTask ? undefined : conversation.thinkingLevel,
         project,
         prompt,
         documents,

@@ -391,23 +391,24 @@ test('two owners route simultaneous chat turns, credentials and limits to their 
     createServer(async (req, res) => {
       let raw = '';
       for await (const part of req) raw += part;
-      seen.push({ slot, model: JSON.parse(raw).model, auth: req.headers.authorization });
+      const body = JSON.parse(raw);
+      assert.equal(body.thinking_level, slot === 1 ? 'deep-analysis' : undefined);
+      assert.ok(!('reasoning_effort' in body));
+      seen.push({ slot, model: body.model, auth: req.headers.authorization });
       finish.push(() =>
-        res
-          .writeHead(200, { 'content-type': 'text/event-stream' })
-          .end(
-            'data: ' +
-              JSON.stringify({
-                choices: [
-                  {
-                    index: 0,
-                    delta: { role: 'assistant', content: 'Done' },
-                    finish_reason: 'stop',
-                  },
-                ],
-              }) +
-              '\n\ndata: [DONE]\n\n',
-          ),
+        res.writeHead(200, { 'content-type': 'text/event-stream' }).end(
+          'data: ' +
+            JSON.stringify({
+              choices: [
+                {
+                  index: 0,
+                  delta: { role: 'assistant', content: 'Done' },
+                  finish_reason: 'stop',
+                },
+              ],
+            }) +
+            '\n\ndata: [DONE]\n\n',
+        ),
       );
     }),
   );
@@ -428,6 +429,14 @@ test('two owners route simultaneous chat turns, credentials and limits to their 
     const created = await f.auth('/admin/model-profiles', 'POST', {
       ...values(1),
       name: 'Second server',
+      thinking: {
+        enabled: true,
+        parameter: 'thinking_level',
+        levels: [
+          { label: 'Deep', value: 'deep-analysis', enabled: true, isDefault: true },
+          { label: 'Quick', value: 'quick', enabled: true, isDefault: false },
+        ],
+      },
     });
     assert.equal(created.statusCode, 200, created.body);
     const profileId = created.json().id;
@@ -445,6 +454,16 @@ test('two owners route simultaneous chat turns, credentials and limits to their 
     for (const call of [f.auth, bob.call]) {
       const projectId = (await call('/projects')).json()[0].id;
       const c = (await call('/conversations', 'POST', { projectId })).json();
+      if (call === bob.call) {
+        assert.equal(
+          (await call('/conversations/' + c.id, 'PATCH', { thinkingLevel: 'max' })).statusCode,
+          409,
+        );
+        assert.equal(
+          (await f.auth('/conversations/' + c.id, 'PATCH', { thinkingLevel: 'quick' })).statusCode,
+          404,
+        );
+      }
       assert.equal(
         (
           await call('/conversations/' + c.id + '/messages', 'POST', {
