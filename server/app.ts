@@ -1,3 +1,4 @@
+import { checkThinking, levelValue, thinkingSchema } from './thinking.js';
 import { McpService } from './mcp/service.js';
 import { mcpApi } from './mcp/api.js';
 import { Browsers } from './browser/service.js';
@@ -75,6 +76,7 @@ const modelSchema = z
       }
     }),
     maxConcurrentRequests: z.number().int().min(1).max(32).default(2),
+    thinking: thinkingSchema.optional(),
     supportsImages: z.boolean().default(true),
     supportsTools: z.boolean().default(true),
     modelId: z.string().trim().min(1).max(200),
@@ -483,17 +485,29 @@ export async function createApp(options: {
   app.patch<{ Params: { id: string } }>('/api/conversations/:id', (request) => {
     const id = conversationId(request.params.id);
     const chat = store.conversation(id)!;
-    if (chat.incognito || chat.scheduled)
-      throw Object.assign(new Error('Only saved chats can be updated.'), { statusCode: 409 });
     const patch = z
       .object({
         title: z.string().trim().min(1).max(160).optional(),
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
         mcpServers: selection,
+        thinkingLevel: levelValue.nullish(),
       })
       .strict()
       .parse(request.body);
+    if (
+      chat.scheduled ||
+      (chat.incognito && Object.keys(patch).some((key) => key !== 'thinkingLevel'))
+    )
+      throw Object.assign(new Error('Only saved chats can be updated.'), { statusCode: 409 });
+    if (patch.thinkingLevel !== undefined) {
+      if (runner.active.has(id))
+        throw Object.assign(
+          new Error('Wait for this response to finish before changing thinking.'),
+          { statusCode: 409 },
+        );
+      checkThinking(store.projectSettings(chat.projectId).thinking, patch.thinkingLevel);
+    }
     if (patch.mcpServers !== undefined && runner.active.has(id))
       throw Object.assign(new Error('Wait for this response to finish before changing MCP.'), {
         statusCode: 409,
@@ -506,16 +520,27 @@ export async function createApp(options: {
       projectId,
       incognito: temporary,
       mcpServers,
+      thinkingLevel,
     } = z
-      .object({ projectId: uuid, incognito: z.boolean().default(false), mcpServers: selection })
+      .object({
+        projectId: uuid,
+        incognito: z.boolean().default(false),
+        mcpServers: selection,
+        thinkingLevel: levelValue.optional(),
+      })
       .parse(request.body);
     if (!store.project(projectId)) return reply.code(404).send({ error: 'Project not found' });
     if (temporary && store.incognitoIds().length >= 8)
       return reply.code(409).send({ error: 'End an existing incognito chat first.' });
     if (!temporary) checkSelection(projectId, mcpServers);
+    if (thinkingLevel) checkThinking(store.projectSettings(projectId).thinking, thinkingLevel);
     const chat = store.createConversation(projectId, temporary);
-    if (!temporary && mcpServers) return store.updateConversation(chat.id, { mcpServers });
     if (temporary) incognito.touch(chat.id);
+    if (thinkingLevel || (!temporary && mcpServers))
+      return store.updateConversation(chat.id, {
+        mcpServers: temporary ? null : mcpServers,
+        thinkingLevel,
+      });
     return chat;
   });
   const conversationId = (id: string) => {

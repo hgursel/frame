@@ -194,6 +194,18 @@ test('schedules are private, revision checked, and timezone changes require new 
 test('missed schedules catch up once, hidden results persist, and overlapping run-now is refused', async () => {
   const f = await fixture();
   try {
+    f.store.saveSettings({
+      ...f.store.settings(),
+      thinking: {
+        enabled: true,
+        parameter: 'reasoning_effort',
+        levels: [
+          { label: 'Low', value: 'low', enabled: true, isDefault: true },
+          { label: 'Max', value: 'max', enabled: true, isDefault: false },
+        ],
+      },
+    });
+    f.store.updateConversation(f.chat.id, { thinkingLevel: 'max' });
     const active = f.activate(f.task().id);
     const now = Date.parse('2030-06-20T12:00:00Z');
     f.store.db
@@ -210,6 +222,7 @@ test('missed schedules catch up once, hidden results persist, and overlapping ru
     const runs = f.scheduled.runs(active.id, f.project.ownerId!);
     assert.equal(runs.length, 1);
     assert.equal(runs[0]!.status, 'completed');
+    assert.equal(f.requests[0].reasoning_effort, 'low');
     assert.equal(new Date(runs[0]!.scheduledAt).toISOString(), '2030-06-20T07:00:00.000Z');
     assert.equal(
       new Date(f.scheduled.get(active.id).nextRunAt!).toISOString(),

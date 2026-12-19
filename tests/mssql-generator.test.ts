@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { LocalGenerator } from '../server/plugins/mssql/generate.js';
 import { defaults } from '../server/store.js';
 
-test('Local knowledge generator bounds context and responses, rejects redirects, and honors cancellation', async () => {
+test('Local knowledge generator bounds context and responses, rejects redirects, and honors cancellation', async (t) => {
   let mode = 'ok';
   let received: any;
   let activeClosed = false;
@@ -19,7 +19,7 @@ test('Local knowledge generator bounds context and responses, rejects redirects,
       return;
     }
     if (mode === 'redirect') {
-      res.writeHead(302, { location: 'http://example.com/' });
+      res.writeHead(302, { location: '/unexpected-redirect' });
       res.end();
       return;
     }
@@ -81,11 +81,14 @@ test('Local knowledge generator bounds context and responses, rejects redirects,
     await assert.rejects(generator.complete(request, AbortSignal.timeout(50)));
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert(activeClosed);
-    settings.baseUrl = 'https://example.com/v1';
-    await assert.rejects(
-      generator.complete(request, new AbortController().signal),
-      /local|private|loopback/i,
-    );
+    // Admin-configured DNS endpoints are allowed. Exercise that path without any external I/O.
+    settings.baseUrl = 'https://models.example/compatible/v1';
+    const transport = t.mock.method(globalThis, 'fetch', async (url: string) => {
+      assert.equal(url, settings.baseUrl + '/chat/completions');
+      return new Response('', { status: 503 });
+    });
+    await assert.rejects(generator.complete(request, new AbortController().signal), /returned 503/);
+    assert.equal(transport.mock.callCount(), 1);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -73,6 +73,7 @@ export class Store {
       pinned: 'INTEGER NOT NULL DEFAULT 0',
       archived: 'INTEGER NOT NULL DEFAULT 0',
       mcpServers: 'TEXT',
+      thinkingLevel: 'TEXT',
     })) {
       if (
         !this.db
@@ -350,16 +351,21 @@ export class Store {
   }
   updateConversation(
     id: string,
-    patch: Partial<Pick<Conversation, 'pinned' | 'archived' | 'title' | 'mcpServers'>>,
+    patch: Partial<
+      Pick<Conversation, 'pinned' | 'archived' | 'title' | 'mcpServers' | 'thinkingLevel'>
+    >,
   ) {
     const chat = { ...this.conversation(id)!, ...patch };
     this.db
-      .prepare('UPDATE conversations SET title=?, pinned=?, archived=?, mcpServers=? WHERE id=?')
+      .prepare(
+        'UPDATE conversations SET title=?, pinned=?, archived=?, mcpServers=?, thinkingLevel=? WHERE id=?',
+      )
       .run(
         chat.title,
         Number(chat.pinned),
         Number(chat.archived),
         chat.mcpServers ? JSON.stringify(chat.mcpServers) : null,
+        chat.thinkingLevel ?? null,
         id,
       );
     return chat;
