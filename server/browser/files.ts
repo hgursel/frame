@@ -25,19 +25,28 @@ export class BrowserFiles {
   async list() {
     const sources = this.files
       .list(this.chat.projectId)
-      .map((d) => ({ id: d.id, name: d.name, upload: this.attached.has(d.id) }));
+      .map((d) => ({ id: d.id, name: d.name, upload: this.attached.has(d.id), project: false }));
+    // The + menu can also explicitly attach an existing project file. Never
+    // offer the rest of the knowledge catalog as website upload candidates.
+    if (this.attached.size) {
+      for (const d of this.knowledge.list(this.chat.projectId)) {
+        if (d.kind === 'upload' && this.attached.has(d.id))
+          sources.push({ id: d.id, name: d.name, upload: true, project: true });
+      }
+    }
     const outputs = (await readdir(this.outputs, { withFileTypes: true }))
       .filter((e) => e.isFile() && !e.name.startsWith('.'))
-      .map((e) => ({ id: 'output:' + e.name, name: e.name, upload: true }));
+      .map((e) => ({ id: 'output:' + e.name, name: e.name, upload: true, project: false }));
     return [...sources, ...outputs];
   }
   async upload(id: string) {
     const doc = (await this.list()).find((x) => x.id === id && x.upload);
     if (!doc)
       throw new Error('Choose an output or a file explicitly attached in this conversation.');
-    const source = id.startsWith('output:') ? undefined : this.files.get(this.chat.projectId, id);
+    const store = doc.project ? this.knowledge : this.files;
+    const source = id.startsWith('output:') ? undefined : store.get(this.chat.projectId, id);
     const { file, size } = source
-      ? await openArtifact(await this.files.checkedDirectory(source), 'source' + source.extension)
+      ? await openArtifact(await store.checkedDirectory(source), 'source' + source.extension)
       : await openArtifact(this.outputs, doc.name);
     try {
       if (!size || size > limit) throw new Error('Choose a nonempty file up to 10 MiB.');

@@ -20,7 +20,7 @@ export function browserTools(images: boolean, readBudget: () => number) {
       name: 'browser_python',
       label: 'Analyze browser data',
       description:
-        'Run offline Python with pandas if installed. Pass source IDs from browser_files in ids. The inputs list contains their read-only paths in order. Write generated files in the current directory. Print results. No network.',
+        'Run offline Python with pandas if installed. Pass chat source IDs (not project or output IDs) from browser_files in ids. The inputs list contains their read-only paths in order. Write generated files in the current directory. Print results. No network.',
       parameters: Type.Object({ ids: Type.Array(Type.String()), code: Type.String() }),
       async execute(_id, args, signal) {
         return result(await invoke('browser_python', args, signal));

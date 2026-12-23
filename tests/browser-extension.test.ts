@@ -468,12 +468,68 @@ test('browser transfers require approval and restrict uploads to explicit chat f
     const allowed = new BrowserFiles(f.knowledge, f.chat.id, new Set([doc.id]));
     assert.equal((await allowed.upload(doc.id)).data, data);
     assert.equal((await files.upload('output:result.csv')).name, 'result.csv');
+    const projectFile = await f.knowledge.add(f.project.id, 'report.csv', Buffer.from('private'));
+    await assert.rejects(files.upload(projectFile.id), /explicitly/);
+    const selected = new BrowserFiles(f.knowledge, f.chat.id, new Set([projectFile.id]));
+    assert.equal((await selected.upload(projectFile.id)).name, 'report.csv');
     const other = new BrowserFiles(
       f.knowledge,
       f.store.createConversation(f.project.id).id,
       new Set([doc.id]),
     );
     await assert.rejects(other.upload(doc.id));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('browser analysis reads selected CSV files offline and writes a chat output', async (t) => {
+  const { analyzeBrowserFiles } = await import('../server/browser/files.js');
+  const { sandboxExec, sandboxArgs } = await import('../server/sandbox.js');
+  const { mkdir, readFile } = await import('node:fs/promises');
+  const f = await fixture();
+  try {
+    const writable = f.store.artifacts(f.chat);
+    await mkdir(writable, { recursive: true });
+    const config = {
+      writable,
+      readonly: [],
+      hidden: [f.store.root],
+      pythonPath: process.env.FRAME_PYTHON,
+    };
+    const signal = new AbortController().signal;
+    const doc = await f.knowledge
+      .forConversation(f.chat.id)
+      .add(f.project.id, 'data.csv', Buffer.from('count\n2\n3'));
+    const outside = await f.knowledge.add(f.project.id, 'outside.csv', Buffer.from('private'));
+    const analyze = (ids: string[], code: string) =>
+      analyzeBrowserFiles(f.knowledge, f.chat.id, { ids, code }, config, signal);
+    await assert.rejects(analyze([outside.id], 'print(1)'), /not found/);
+    const plan = sandboxArgs({ ...config, offline: true }, [
+      '/usr/bin/python3',
+      '-I',
+      '-c',
+      'print(1)',
+    ]);
+    assert.ok(plan.includes('--unshare-net'));
+    assert.ok(!plan.includes('/bin/bash'));
+    try {
+      await sandboxExec({ ...config, offline: true }, ['/usr/bin/true'], signal, 5);
+    } catch {
+      await assert.rejects(analyze([doc.id], 'print(1)'), /Isolated/);
+      t.diagnostic('Network namespaces unavailable. Verified fail-closed behavior.');
+      return;
+    }
+    const program = [
+      'import csv, socket, pathlib',
+      'assert all(name == "lo" for _, name in socket.if_nameindex())',
+      'with open(inputs[0]) as src: total=sum(int(r["count"]) for r in csv.DictReader(src))',
+      'pathlib.Path("total.txt").write_text(str(total))',
+      'print(total)',
+    ].join('\n');
+    assert.equal((await analyze([doc.id], program)).trim(), '5');
+    assert.equal(await readFile(path.join(writable, 'total.txt'), 'utf8'), '5');
+    await assert.rejects(analyze([doc.id], 'open(inputs[0],"w")'), /Isolated/);
   } finally {
     await f.cleanup();
   }

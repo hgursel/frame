@@ -247,12 +247,14 @@ export class Browsers extends EventEmitter {
     this.emit('change', id);
   }
   detach(id: string) {
+    const previous = this.binding(id)?.deviceId;
     this.needsSnapshot.delete(id);
     this.placements.delete(id);
     this.cancel(id);
     this.store.db
       .prepare("UPDATE browser_sessions SET deviceId=NULL,tabs='[]' WHERE conversationId=?")
       .run(id);
+    if (previous) this.emit('wake', previous);
     this.emit('change', id);
   }
   cancel(id: string) {
@@ -296,6 +298,8 @@ export class Browsers extends EventEmitter {
     if (!parent) throw fail('Popup opener is not attached to this browser.');
     const tabs: BrowserTab[] = JSON.parse(parent.tabs);
     if (tabs.some((t) => t.id === tab.id)) return { conversationId: parent.conversationId };
+    if (rows.some((row) => (JSON.parse(row.tabs) as BrowserTab[]).some((t) => t.id === tab.id)))
+      throw fail('Popup is already attached to another conversation.');
     if (tabs.length >= 30) throw fail('Tab limit reached.');
     tabs.push(tab);
     this.store.db
@@ -326,6 +330,9 @@ export class Browsers extends EventEmitter {
     const p = this.commands.get(commandId);
     if (!p || !p.claimed || p.deviceId !== deviceId || p.command.expiresAt < Date.now())
       throw fail('Browser command expired.');
+    // A long download may occupy the extension past the idle heartbeat.
+    // Receiving a valid claim from this device is itself proof of liveness.
+    this.store.db.prepare('UPDATE browser_devices SET seen=? WHERE id=?').run(Date.now(), deviceId);
     this.require(p.command.conversationId);
     return p;
   }
