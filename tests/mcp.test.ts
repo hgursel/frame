@@ -384,3 +384,164 @@ test('existing MCP selections migrate on, manual picks stay limited to available
     await f.cleanup();
   }
 });
+
+test('Streamable HTTP keeps optional keys on the server and authenticates discovery, calls and cleanup', async (t) => {
+  const f = await appFixture('mcp-keys');
+  t.after(() => f.cleanup());
+  await f.signIn();
+  const service = f.runner.mcp!;
+  const project = f.store.projects()[0]!;
+  const secret = randomUUID();
+  const replacement = randomUUID();
+  let expected: Record<string, string> = { authorization: 'Bearer ' + secret };
+  let rejected = 0;
+  const received = new Set<string>();
+  const remote = createServer(async (req, res) => {
+    const headers = req.headers;
+    if (
+      headers.authorization !== expected.authorization ||
+      headers['x-test-key'] !== expected['x-test-key']
+    ) {
+      rejected++;
+      res.writeHead(401).end(JSON.stringify(headers));
+      return;
+    }
+    if (req.method !== 'POST') {
+      received.add(req.method!);
+      res.writeHead(req.method === 'DELETE' ? 204 : 405).end();
+      return;
+    }
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const msg = JSON.parse(raw);
+    received.add(msg.method);
+    if (msg.id === undefined) {
+      res.writeHead(202).end();
+      return;
+    }
+    if (msg.method === 'initialize') res.setHeader('mcp-session-id', randomUUID());
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: rpc(msg, 'Test tools') }));
+  });
+  await new Promise<void>((resolve) => remote.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    remote.closeAllConnections();
+    remote.close();
+  });
+  const target = 'http://127.0.0.1:' + (remote.address() as { port: number }).port + '/mcp';
+  const base = { name: 'Protected', kind: 'http', target, enabled: true };
+  const bearer = { type: 'bearer' };
+  const header = { type: 'header', header: 'X-Test-Key' };
+  const create = await f.auth('/admin/mcp', 'POST', { ...base, auth: bearer, apiKey: secret });
+  assert.equal(create.statusCode, 200, create.body);
+  const { id } = create.json();
+  const url = '/admin/mcp/' + id;
+  const update = (change: object) => f.auth(url, 'PUT', { ...base, ...change });
+  const discover = async () => {
+    const result = await f.auth(url + '/test', 'POST', {});
+    assert.equal(result.statusCode, 200, result.body);
+    const tool = result.json().tools[0];
+    service.review(id, { ...tool, mode: 'lookup' });
+    for (const payload of [
+      create.body,
+      result.body,
+      (await f.auth('/admin/mcp')).body,
+      (await f.auth('/projects/' + project.id + '/mcp')).body,
+      JSON.stringify(service.context(project.id, false)),
+    ]) {
+      assert(!payload.includes(secret) && !payload.includes(replacement));
+    }
+  };
+  service.select(project.id, id, true);
+  const run = (scheduled: boolean) =>
+    new McpRun(service, project.id, scheduled, new AbortController().signal);
+  const call = (session: McpRun) =>
+    session.invoke(
+      { alias: session.tools[0]!.alias, args: { term: 'Keyed lookup' } },
+      f.runner.questions,
+      randomUUID(),
+      randomUUID(),
+    );
+  await discover();
+  assert.deepEqual(service.get(id).auth, bearer);
+  assert.equal((await update({ name: 'Renamed' })).statusCode, 200);
+  assert.equal((await update({ auth: bearer })).statusCode, 200);
+  const chat = run(false);
+  try {
+    assert.match(await call(chat), /Keyed lookup/);
+    assert.equal((await update({ target: target + '/other', auth: bearer })).statusCode, 400);
+    assert.equal((await update({ auth: header })).statusCode, 400);
+    const snapshot = service.connectionConfig(id);
+    assert.equal((await update({ auth: bearer, apiKey: replacement })).statusCode, 200);
+    assert.deepEqual(service.get(id).tools, []);
+    assert.throws(() => service.record(snapshot, snapshot.tools), /changed/);
+    expected = { authorization: 'Bearer ' + replacement };
+    await discover();
+    await assert.rejects(call(chat), /changed/);
+    expected = { authorization: 'Bearer ' + secret };
+  } finally {
+    await chat.close();
+  }
+  assert.equal(rejected, 0);
+  assert(received.has('tools/call') && received.has('DELETE'));
+  received.clear();
+  assert.equal((await update({ auth: header, apiKey: replacement })).statusCode, 200);
+  expected = { 'x-test-key': replacement };
+  await discover();
+  const scheduled = run(true);
+  try {
+    assert.match(await call(scheduled), /Keyed lookup/);
+  } finally {
+    await scheduled.close();
+  }
+  assert.equal(rejected, 0);
+  assert(received.has('tools/call') && received.has('DELETE'));
+  expected = {};
+  await assert.rejects(
+    service.test(id),
+    (e: Error) => !e.message.includes(replacement) && /401/.test(e.message),
+  );
+  const denied = await f.auth(url + '/test', 'POST', {});
+  assert.equal(denied.statusCode, 422);
+  assert.match(denied.body, /access denied/);
+  assert(!denied.body.includes(replacement));
+  assert.equal(rejected, 2);
+  assert.equal((await update({ auth: null })).statusCode, 200);
+  assert.equal(service.connectionConfig(id).apiKey, undefined);
+  await discover();
+  assert.equal(rejected, 2);
+});
+
+test('MCP rejects unsafe key settings and never applies HTTP credentials to stdio', async (t) => {
+  const f = await appFixture('mcp-key-validation');
+  t.after(() => f.cleanup());
+  await f.signIn();
+  const apiKey = randomUUID();
+  const base = {
+    name: 'Protected',
+    enabled: false,
+    kind: 'http',
+    target: 'https://example.com/mcp',
+    auth: { type: 'bearer' },
+    apiKey,
+  };
+  for (const change of [
+    { apiKey: undefined },
+    { apiKey: apiKey + '\r\nOther: value' },
+    { auth: null },
+    { kind: 'stdio', target: '/usr/bin/example' },
+    ...['Host', 'Content-Length', 'Mcp-Session-Id', 'X-Key\nBad', 'Cookie', ''].map((header) => ({
+      auth: { type: 'header', header },
+    })),
+  ]) {
+    const response = await f.auth('/admin/mcp', 'POST', { ...base, ...change });
+    assert.equal(response.statusCode, 400, response.body);
+    assert(!response.body.includes(apiKey));
+  }
+  const service = f.runner.mcp!;
+  const { id } = service.save(base);
+  service.save({ name: base.name, enabled: false, kind: 'stdio', target: '/usr/bin/example' }, id);
+  assert.equal(service.connectionConfig(id).apiKey, undefined);
+  assert.equal(service.get(id).auth, undefined);
+});

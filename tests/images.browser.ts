@@ -298,6 +298,32 @@ try {
     mcp.get('microsoft-learn').tools.map((t: any) => t.mode),
     ['lookup', 'lookup', 'off'],
   );
+  const settings = page.locator('.mcp-settings');
+  await settings.getByRole('combobox', { name: 'Server', exact: true }).selectOption('new');
+  const method = settings.getByLabel('Authentication');
+  const key = settings.getByLabel('API key', { exact: true });
+  await expect(method).toHaveValue('none');
+  await expect(key).toHaveCount(0);
+  await settings.getByLabel('Name', { exact: true }).fill('Protected');
+  await settings.getByLabel('Endpoint URL').fill('https://example.com/mcp');
+  await method.selectOption('header');
+  await expect(settings.getByLabel('Header name')).toHaveValue('X-API-Key');
+  await expect(key).toHaveAttribute('type', 'password');
+  await key.fill('fixture-token');
+  await settings.getByRole('button', { name: 'Save server' }).click();
+  await expect(settings.getByText('Server saved.')).toBeVisible();
+  await expect(key).toHaveValue('');
+  await expect(key).toHaveAttribute('placeholder', /keep the saved key/);
+  await method.selectOption('bearer');
+  await expect(key).toHaveAttribute('required', '');
+  await expect(settings.getByLabel('Header name')).toHaveCount(0);
+  await method.selectOption('none');
+  await expect(settings.getByText('Saving will remove the stored API key.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Save server' }).click();
+  await expect(settings.getByText('Saving will remove the stored API key.')).toHaveCount(0);
+  await expect(key).toHaveCount(0);
+  await settings.getByLabel('Transport').selectOption('stdio');
+  await expect(method).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
     'Chat UI passed with image previews, edit and resend, sidebar and reading controls, chat organization, per-chat MCP and bulk review.',
