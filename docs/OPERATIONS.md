@@ -18,7 +18,7 @@ The default data directory is `./data`, excluded from Git:
 
 | Location                                           | Purpose                                                                                                                                  |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `frame.db`                                         | User password hashes, roles, owner IDs, expiring login tokens, projects, conversations, run metadata, saved SQL chart datasets, and chart snapshots |
+| `frame.db`                                         | User password hashes, roles, owner IDs, expiring login tokens, projects, conversations, run metadata, SQL chart data, MCP settings and API keys |
 | `mssql.json`                                       | SQL connection profile and one shared read-only login; owner-only file permissions                                                            |
 | `settings.json`                                    | Model configuration and endpoint token; owner-only file permissions                                                                      |
 | `sessions/<conversation-id>.jsonl`                 | Authoritative Pi conversation history                                                                                                    |
@@ -28,6 +28,8 @@ The default data directory is `./data`, excluded from Git:
 | `projects/<project-id>/knowledge/<document-id>/`   | Original files, extracted/editable content, conversation evidence                                                                        |
 | `projects/<project-id>/knowledge/wiki/`            | Generated OKF bundle: concept pages, index, and log                                                                                      |
 | `python/venv/`                                     | Optional managed document runtime                                                                                                        |
+
+Frame stores MCP API keys in `frame.db` without application-level encryption. Restrict access to the data directory and backups. Use a dedicated key with only the permissions needed by the approved tools.
 
 Pi is a dependency with an exact pinned version and lockfile. Frame explicitly disables install telemetry and catalog network refreshes. Project extensions, packages, ambient skills (such as `~/.pi` or `.agents/skills`), and arbitrary `AGENTS.md` files are **not automatically discovered**. Only the instructions saved through Frame and skills from folders an administrator lists in Admin → Skills and enables for a project are loaded; see [Skills](SKILLS.md). Administrators can also configure [MCP servers](../README.md#connect-microsoft-learn-or-another-mcp-server). Project owners choose which approved servers to enable. Chat controls can further narrow this list. Scheduled tasks use the project’s approved lookup tools.
 

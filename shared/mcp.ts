@@ -6,12 +6,20 @@ export interface McpTool {
   fingerprint: string;
   mode: McpMode;
 }
+export type McpAuth = { type: 'bearer' } | { type: 'header'; header: string };
+export function sameMcpAuth(a?: McpAuth, b?: McpAuth) {
+  return a?.type === 'header'
+    ? b?.type === 'header' && a.header.toLowerCase() === b.header.toLowerCase()
+    : a?.type === b?.type;
+}
 export interface McpServer {
   id: string;
   name: string;
   enabled: boolean;
   kind: 'http' | 'stdio';
   target: string;
+  /** Only the method and header name are returned for a saved credential. */
+  auth?: McpAuth;
   args: string[];
   directory?: string;
   tools: McpTool[];

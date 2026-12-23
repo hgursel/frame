@@ -1,3 +1,4 @@
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { McpService } from './service.js';
@@ -9,10 +10,14 @@ export function mcpApi(app: FastifyInstance, mcp: McpService) {
   app.post<Server>('/api/admin/mcp/:server/test', async (req) => {
     try {
       return await mcp.test(req.params.server);
-    } catch {
+    } catch (error) {
+      const denied =
+        error instanceof StreamableHTTPError && (error.code === 401 || error.code === 403);
       throw Object.assign(
         new Error(
-          'MCP discovery failed. Check the endpoint or installed executable and its arguments.',
+          denied
+            ? 'MCP access denied. Check the authentication method, key and server permissions.'
+            : 'MCP discovery failed. Check the endpoint or installed executable and its arguments.',
         ),
         { statusCode: 422 },
       );

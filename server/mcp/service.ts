@@ -8,28 +8,53 @@ import type { RunDeadline } from '../run-deadline.js';
 import type { Questions } from '../questions.js';
 import {
   activeMcpServers,
+  sameMcpAuth,
   type ProjectMcpServer,
   type McpRunTool,
   type McpServer,
   type McpTool,
 } from '../../shared/mcp.js';
-import { connect, discover } from './client.js';
+import { connect, discover, type ConnectionConfig } from './client.js';
 
 const unavailable = () =>
   Object.assign(new Error('MCP tool unavailable or changed. Review the server in Admin → MCP.'), {
     statusCode: 409,
   });
+const header = z
+  .string()
+  .max(100)
+  .refine(
+    (name) =>
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name) &&
+      !/^(?:mcp-|proxy-|sec-|content-|accept$|authorization$|connection$|cookie$|host$|last-event-id$|origin$|transfer-encoding$|upgrade$|te$|trailer$|expect$|user-agent$|referer$|forwarded$|x-forwarded-)/i.test(
+        name,
+      ),
+    'Use a dedicated API key header such as X-API-Key.',
+  );
 const config = z
   .object({
     name: z.string().trim().min(1).max(80),
     enabled: z.boolean(),
     kind: z.enum(['http', 'stdio']),
     target: z.string().trim().min(1).max(2048),
+    auth: z
+      .discriminatedUnion('type', [
+        z.object({ type: z.literal('bearer') }).strict(),
+        z.object({ type: z.literal('header'), header }).strict(),
+      ])
+      .nullish(),
+    apiKey: z
+      .string()
+      .max(4096)
+      .regex(/^[\x21-\x7e]+$/, 'Enter a valid API key without whitespace.')
+      .optional(),
     directory: z.string().max(2048).optional(),
     args: z.array(z.string().max(2048)).max(32).default([]),
   })
   .strict()
   .superRefine((s, ctx) => {
+    if ((s.apiKey && !s.auth) || (s.auth && s.kind !== 'http'))
+      ctx.addIssue({ code: 'custom', message: 'API keys require Streamable HTTP authentication.' });
     if (s.kind === 'http') {
       if (
         !URL.canParse(s.target) ||
@@ -53,6 +78,21 @@ const config = z
         message: 'Enter an absolute executable path and separate arguments.',
       });
   });
+function publicServer({ apiKey, ...server }: ConnectionConfig): McpServer {
+  return server;
+}
+type Settings = Omit<ConnectionConfig, 'tools' | 'id'>;
+function sameAuth(a: Settings, b: Settings) {
+  return a.apiKey === b.apiKey && sameMcpAuth(a.auth, b.auth);
+}
+function sameEndpoint(a: Settings, b: Settings) {
+  return (
+    a.directory === b.directory &&
+    a.kind === b.kind &&
+    a.target === b.target &&
+    JSON.stringify(a.args) === JSON.stringify(b.args)
+  );
+}
 export class McpService {
   constructor(
     readonly store: Store,
@@ -83,39 +123,53 @@ export class McpService {
     return this.store.db
       .prepare('SELECT * FROM mcp_servers ORDER BY rowid')
       .all()
-      .map((row) => ({
-        id: row.id,
-        ...JSON.parse(String(row.config)),
-        tools: JSON.parse(String(row.tools)),
-      }));
+      .map((row) =>
+        publicServer({
+          id: row.id,
+          ...JSON.parse(String(row.config)),
+          tools: JSON.parse(String(row.tools)),
+        }),
+      );
+  }
+  connectionConfig(id: string): ConnectionConfig {
+    const row = this.store.db.prepare('SELECT config,tools FROM mcp_servers WHERE id=?').get(id);
+    if (!row) throw unavailable();
+    return { id, ...JSON.parse(String(row.config)), tools: JSON.parse(String(row.tools)) };
   }
   get(id: string) {
-    const server = this.list().find((s) => s.id === id);
-    if (!server) throw unavailable();
-    return server;
+    return publicServer(this.connectionConfig(id));
   }
   save(input: unknown, id?: string) {
-    const value = config.parse(input);
-    if (!id) {
-      id = randomUUID();
+    const { auth, apiKey, ...base } = config.parse(input);
+    const prior = id ? this.connectionConfig(id) : undefined;
+    // Omitted auth preserves older clients' settings. Explicit null removes the key.
+    const value: Settings = { ...base };
+    if (base.kind === 'http') value.auth = auth === undefined ? prior?.auth : (auth ?? undefined);
+    if (value.auth) {
+      value.apiKey = apiKey;
+      if (!apiKey && prior?.target === base.target && sameMcpAuth(prior.auth, value.auth))
+        value.apiKey = prior.apiKey;
+      if (!value.apiKey)
+        throw Object.assign(
+          new Error('Enter an API key for this endpoint and authentication method.'),
+          { statusCode: 400 },
+        );
+    }
+    const serverId = prior?.id ?? randomUUID();
+    if (!prior) {
       this.store.db
         .prepare('INSERT INTO mcp_servers(id,config) VALUES (?,?)')
-        .run(id, JSON.stringify(value));
+        .run(serverId, JSON.stringify(value));
     } else {
-      const prior = this.get(id);
-      const changed =
-        prior.directory !== value.directory ||
-        prior.kind !== value.kind ||
-        prior.target !== value.target ||
-        JSON.stringify(prior.args) !== JSON.stringify(value.args);
-      if (changed) this.store.db.prepare('DELETE FROM project_mcp WHERE serverId=?').run(id);
+      const changed = !sameEndpoint(prior, value);
+      if (changed) this.store.db.prepare('DELETE FROM project_mcp WHERE serverId=?').run(prior.id);
       this.store.db
         .prepare(
           "UPDATE mcp_servers SET config=?, tools=CASE WHEN ? THEN '[]' ELSE tools END WHERE id=?",
         )
-        .run(JSON.stringify(value), Number(changed), id);
+        .run(JSON.stringify(value), Number(changed || !sameAuth(prior, value)), prior.id);
     }
-    return { id };
+    return { id: serverId };
   }
   hidden() {
     return [
@@ -188,15 +242,9 @@ export class McpService {
           })),
       );
   }
-  record(server: McpServer, discovered: McpTool[]) {
-    const current = this.get(server.id);
-    if (
-      current.directory !== server.directory ||
-      current.kind !== server.kind ||
-      current.target !== server.target ||
-      JSON.stringify(current.args) !== JSON.stringify(server.args)
-    )
-      throw unavailable();
+  record(server: ConnectionConfig, discovered: McpTool[]) {
+    const current = this.connectionConfig(server.id);
+    if (!sameEndpoint(current, server) || !sameAuth(current, server)) throw unavailable();
     const tools = discovered.map((t) => ({
       ...t,
       mode:
@@ -208,7 +256,7 @@ export class McpService {
       .run(JSON.stringify(tools), server.id);
   }
   async test(id: string) {
-    const s = this.get(id);
+    const s = this.connectionConfig(id);
     const signal = AbortSignal.timeout(20_000);
     const connection = await connect(s, this.hidden(), signal);
     try {
@@ -286,7 +334,7 @@ export class McpRun {
         throw unavailable();
     };
     verify();
-    const server = this.service.get(offered.serverId);
+    const server = this.service.connectionConfig(offered.serverId);
     let pending = this.connections.get(server.id);
     if (!pending) {
       pending = connect(server, this.service.hidden(), this.signal).then((connection) => {
@@ -298,7 +346,8 @@ export class McpRun {
       this.connections.set(server.id, pending);
       void pending.catch(() => this.connections.delete(server.id));
     }
-    const { client } = await pending;
+    const { client, server: connected } = await pending;
+    if (!sameEndpoint(connected, server) || !sameAuth(connected, server)) throw unavailable();
     const refresh = async () => {
       this.service.record(server, await discover(client, this.signal));
       verify();

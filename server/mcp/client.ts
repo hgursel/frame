@@ -9,11 +9,20 @@ import { inside } from '../security.js';
 import { sandboxArgs } from '../sandbox.js';
 import type { McpServer, McpTool } from '../../shared/mcp.js';
 
+export type ConnectionConfig = McpServer & { apiKey?: string };
+
+function authHeaders({ auth, apiKey }: ConnectionConfig) {
+  if (!auth) return;
+  if (!apiKey) throw new Error('Missing MCP API key.');
+  return auth.type === 'bearer' ? { Authorization: `Bearer ${apiKey}` } : { [auth.header]: apiKey };
+}
+
 /** Bound discovery and result bodies before the SDK parses JSON or SSE messages. */
 async function fetchMcp(
   url: string | URL | Request,
   init: RequestInit | undefined,
   run: AbortSignal,
+  authenticated: boolean,
 ) {
   const cleanup = init?.method === 'DELETE';
   const signal = AbortSignal.any([
@@ -22,6 +31,11 @@ async function fetchMcp(
     AbortSignal.timeout(cleanup ? 3000 : 60000),
   ]);
   const response = await fetch(url, { ...init, redirect: 'error', signal });
+  // The SDK includes failed response bodies in errors. A proxy may echo request headers.
+  if (authenticated && !response.ok) {
+    await response.body?.cancel();
+    return new Response(`HTTP ${response.status}`, { status: response.status });
+  }
   if (!response.body) return response;
   let bytes = 0;
   const bounded = response.body.pipeThrough(
@@ -40,7 +54,7 @@ async function fetchMcp(
   });
 }
 
-export async function connect(server: McpServer, hidden: string[], signal: AbortSignal) {
+export async function connect(server: ConnectionConfig, hidden: string[], signal: AbortSignal) {
   const client = new Client({ name: 'frame', version: '1' });
   let work: string | undefined;
   let http: StreamableHTTPClientTransport | undefined;
@@ -72,7 +86,8 @@ export async function connect(server: McpServer, hidden: string[], signal: Abort
     const transport =
       server.kind === 'http'
         ? (http = new StreamableHTTPClientTransport(new URL(server.target), {
-            fetch: (url, init) => fetchMcp(url, init, signal),
+            requestInit: { headers: authHeaders(server) },
+            fetch: (url, init) => fetchMcp(url, init, signal, !!server.auth),
           }))
         : new StdioClientTransport({
             command: 'bwrap',
@@ -89,7 +104,7 @@ export async function connect(server: McpServer, hidden: string[], signal: Abort
             maxBufferSize: 2_000_000,
           });
     await client.connect(transport, { signal, timeout: 10_000 });
-    return { client, close };
+    return { client, close, server };
   } catch (error) {
     await close();
     throw error;

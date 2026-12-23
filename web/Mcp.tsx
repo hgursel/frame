@@ -2,6 +2,8 @@ import { Icon } from './Icon.js';
 import React, { useEffect, useState } from 'react';
 import {
   activeMcpServers,
+  sameMcpAuth,
+  type McpAuth,
   type ProjectMcpServer,
   type McpServer,
   type McpMode,
@@ -111,12 +113,19 @@ export function McpSettings() {
   const [selected, setSelected] = useState('microsoft-learn');
   const [form, setForm] = useState(blank);
   const [args, setArgs] = useState('');
+  const [auth, setAuth] = useState<McpAuth>();
+  const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const server = servers.find((s) => s.id === selected);
+  const keepKey =
+    !!server?.auth && server.target === form.target.trim() && sameMcpAuth(server.auth, auth);
   function select(items: McpServer[], id: string) {
-    const row = items.find((s) => s.id === id) || blank;
+    const saved = items.find((s) => s.id === id);
+    const row = saved || blank;
+    setAuth(saved?.auth);
+    setApiKey('');
     setSelected(id);
     setForm({
       name: row.name,
@@ -176,10 +185,13 @@ export function McpSettings() {
                   server ? 'PUT' : 'POST',
                   {
                     ...form,
+                    auth: auth ?? null,
+                    apiKey: auth ? apiKey || undefined : undefined,
                     directory: form.kind === 'stdio' ? form.directory || undefined : undefined,
                     args: form.kind === 'stdio' && args ? args.split('\n') : [],
                   },
                 );
+                setApiKey('');
                 await refresh(saved.id);
                 return 'Server saved.';
               });
@@ -198,9 +210,11 @@ export function McpSettings() {
               Transport
               <select
                 value={form.kind}
-                onChange={(e) =>
-                  setForm({ ...form, kind: e.target.value as McpServer['kind'], target: '' })
-                }
+                onChange={(e) => {
+                  setAuth(undefined);
+                  setApiKey('');
+                  setForm({ ...form, kind: e.target.value as McpServer['kind'], target: '' });
+                }}
               >
                 <option value="http">Streamable HTTP</option>
                 <option value="stdio">Local process (stdio)</option>
@@ -211,9 +225,80 @@ export function McpSettings() {
               <input
                 required
                 value={form.target}
-                onChange={(e) => setForm({ ...form, target: e.target.value })}
+                onChange={(e) => {
+                  setApiKey('');
+                  setForm({ ...form, target: e.target.value });
+                }}
               />
             </label>
+            {form.kind === 'http' && (
+              <>
+                <label>
+                  Authentication
+                  <select
+                    value={auth?.type ?? 'none'}
+                    onChange={(e) => {
+                      setApiKey('');
+                      const type = e.target.value;
+                      setAuth(
+                        type === 'header'
+                          ? { type, header: 'X-API-Key' }
+                          : type === 'bearer'
+                            ? { type }
+                            : undefined,
+                      );
+                    }}
+                  >
+                    <option value="none">None</option>
+                    <option value="bearer">Bearer token</option>
+                    <option value="header">API key in custom header</option>
+                  </select>
+                </label>
+                {auth?.type === 'header' && (
+                  <label>
+                    Header name
+                    <input
+                      required
+                      maxLength={100}
+                      value={auth.header}
+                      onChange={(e) => {
+                        setApiKey('');
+                        setAuth({ type: 'header', header: e.target.value });
+                      }}
+                    />
+                  </label>
+                )}
+                {auth && (
+                  <>
+                    <label>
+                      API key
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        required={!keepKey}
+                        maxLength={4096}
+                        value={apiKey}
+                        placeholder={
+                          keepKey ? 'Leave blank to keep the saved key' : 'Enter API key'
+                        }
+                        onChange={(e) => setApiKey(e.target.value)}
+                      />
+                    </label>
+                    <small>
+                      {auth.type === 'bearer' ? 'Frame adds the Bearer prefix. ' : ''}
+                      Use HTTPS to protect the key in transit.
+                    </small>
+                  </>
+                )}
+                {server?.auth && !auth && <p>Saving will remove the stored API key.</p>}
+                {!!server?.tools.length && (apiKey || (server.auth && !keepKey)) && (
+                  <p>
+                    Changing authentication clears tool permissions. Test the saved connection and
+                    review its tools again.
+                  </p>
+                )}
+              </>
+            )}
             {form.kind === 'stdio' && (
               <label>
                 Read-only installation directory (optional)
