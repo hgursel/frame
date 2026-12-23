@@ -1,3 +1,5 @@
+import type { BrowserFiles } from './files.js';
+import type { Placement } from '../../shared/browser.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -29,6 +31,9 @@ type Pending = {
   finish: (e?: Error, value?: unknown) => void;
 };
 export class Browsers extends EventEmitter {
+  private needsSnapshot = new Map<string, Set<string>>();
+  private placements = new Map<string, Placement>();
+  private pauses = new Map<string, { promise: Promise<void>; resume: () => void }>();
   private commands = new Map<string, Pending>();
   private reviews = new Map<string, { review: BrowserReview; finish: (e?: Error) => void }>();
   constructor(readonly store: Store) {
@@ -47,6 +52,8 @@ export class Browsers extends EventEmitter {
   setEnabled(enabled: boolean) {
     this.store.setMeta('browser:enabled', String(enabled));
     if (!enabled) {
+      this.placements.clear();
+      this.needsSnapshot.clear();
       this.close();
       this.store.db.prepare("UPDATE browser_sessions SET deviceId=NULL,tabs='[]'").run();
     }
@@ -60,6 +67,72 @@ export class Browsers extends EventEmitter {
           .get(id) as any
       )?.enabled
     );
+  }
+  defaultOn(id: string) {
+    return this.store.meta('browser:default:' + id) === 'true';
+  }
+  startChat(userId: string, id: string, deviceId: string, placement: Placement) {
+    if (!this.store.ownsConversation(userId, id)) throw fail('Conversation unavailable.', 404);
+    const existing = this.state(id).device;
+    if (!existing) {
+      const device = this.store.db
+        .prepare('SELECT seen FROM browser_devices WHERE id=? AND userId=? AND expires>?')
+        .get(deviceId, userId, Date.now());
+      if (!device || Date.now() - Number(device.seen) >= 20000)
+        throw fail('Open your paired Chrome profile before sending a browser task.');
+      this.bind(userId, id, deviceId, []);
+    }
+    if (this.require(id).id !== deviceId)
+      throw fail('Disconnect the previous Chrome session before switching devices.');
+    this.placements.set(id, placement);
+    this.emit('wake', deviceId);
+  }
+  removeTab(deviceId: string, id: string, tab: string) {
+    const b = this.binding(id);
+    if (!b || b.deviceId !== deviceId) throw fail('Browser session unavailable.');
+    if (!(JSON.parse(b.tabs) as BrowserTab[]).some((t) => t.id === tab)) throw fail('Unknown tab.');
+    const tabs = (JSON.parse(b.tabs) as BrowserTab[]).filter((t) => t.id !== tab);
+    if (!tabs.length) this.detach(id);
+    else
+      this.store.db
+        .prepare('UPDATE browser_sessions SET tabs=? WHERE conversationId=?')
+        .run(JSON.stringify(tabs), id);
+    this.emit('change', id);
+    return tabs.length;
+  }
+  takeControl(id: string, runId: string) {
+    this.require(id);
+    if (this.reviews.has(id) || this.pauses.has(id)) throw fail('Already waiting for you.');
+    let resume!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    this.pauses.set(id, { promise, resume });
+    this.needsSnapshot.set(id, new Set(this.state(id).tabs.map((t) => t.id)));
+    for (const pending of [...this.commands.values()])
+      if (pending.command.conversationId === id)
+        pending.finish(
+          fail('Manual control. An in-flight action may have completed. Check the page again.'),
+        );
+    const review = {
+      id: randomUUID(),
+      runId,
+      summary: 'You have control of Chrome. Continue when ready. Frame will read the page again.',
+      actions: [],
+      handoff: true,
+      takeover: true,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
+    this.reviews.set(id, {
+      review,
+      finish: () => {
+        this.reviews.delete(id);
+        this.pauses.delete(id);
+        resume();
+        this.emit('change', id);
+      },
+    });
+    this.emit('change', id);
   }
   used(id: string) {
     return !!this.store.db.prepare('SELECT 1 FROM browser_sessions WHERE conversationId=?').get(id);
@@ -174,10 +247,14 @@ export class Browsers extends EventEmitter {
     this.emit('change', id);
   }
   detach(id: string) {
+    const previous = this.binding(id)?.deviceId;
+    this.needsSnapshot.delete(id);
+    this.placements.delete(id);
     this.cancel(id);
     this.store.db
       .prepare("UPDATE browser_sessions SET deviceId=NULL,tabs='[]' WHERE conversationId=?")
       .run(id);
+    if (previous) this.emit('wake', previous);
     this.emit('change', id);
   }
   cancel(id: string) {
@@ -208,7 +285,7 @@ export class Browsers extends EventEmitter {
     if (!user || user.disabled || user.mustChangePassword)
       throw fail('Browser account unavailable.');
     if (Date.now() - d.seen >= 20_000)
-      throw fail('Browser offline. Open Chrome and the Frame side panel, then reconnect.');
+      throw fail('Browser offline. Open your paired Chrome profile and reconnect.');
     return d;
   }
   childTab(deviceId: string, opener: string, tab: BrowserTab) {
@@ -221,6 +298,8 @@ export class Browsers extends EventEmitter {
     if (!parent) throw fail('Popup opener is not attached to this browser.');
     const tabs: BrowserTab[] = JSON.parse(parent.tabs);
     if (tabs.some((t) => t.id === tab.id)) return { conversationId: parent.conversationId };
+    if (rows.some((row) => (JSON.parse(row.tabs) as BrowserTab[]).some((t) => t.id === tab.id)))
+      throw fail('Popup is already attached to another conversation.');
     if (tabs.length >= 30) throw fail('Tab limit reached.');
     tabs.push(tab);
     this.store.db
@@ -240,6 +319,9 @@ export class Browsers extends EventEmitter {
       command: p?.command,
       sessions: sessions.map((s) => ({
         conversationId: s.conversationId,
+        placement: this.placements.get(s.conversationId),
+        title: this.store.conversation(s.conversationId)?.title,
+        reviewId: this.reviews.get(s.conversationId)?.review.id,
         tabs: JSON.parse(s.tabs),
       })),
     };
@@ -248,6 +330,9 @@ export class Browsers extends EventEmitter {
     const p = this.commands.get(commandId);
     if (!p || !p.claimed || p.deviceId !== deviceId || p.command.expiresAt < Date.now())
       throw fail('Browser command expired.');
+    // A long download may occupy the extension past the idle heartbeat.
+    // Receiving a valid claim from this device is itself proof of liveness.
+    this.store.db.prepare('UPDATE browser_devices SET seen=? WHERE id=?').run(Date.now(), deviceId);
     this.require(p.command.conversationId);
     return p;
   }
@@ -264,6 +349,7 @@ export class Browsers extends EventEmitter {
     payload: unknown,
     signal: AbortSignal,
   ): Promise<any> {
+    if (this.pauses.has(id)) throw fail('User took control. Read the page again before acting.');
     const d = this.require(id);
     if (signal.aborted) return Promise.reject(fail('Task stopped.'));
     const command: BrowserCommand = {
@@ -291,6 +377,7 @@ export class Browsers extends EventEmitter {
         60_000,
       );
       this.commands.set(command.id, { deviceId: d.id, command, claimed: false, finish });
+      this.emit('wake', d.id);
       signal.addEventListener('abort', abort, { once: true });
     });
   }
@@ -340,7 +427,24 @@ export class Browsers extends EventEmitter {
     p.finish(approve ? undefined : fail('User declined the browser actions.'));
     return { ok: true };
   }
-  async invoke(id: string, runId: string, action: string, args: any, signal: AbortSignal) {
+  async invoke(
+    id: string,
+    runId: string,
+    action: string,
+    args: any,
+    signal: AbortSignal,
+    files?: BrowserFiles,
+  ) {
+    const pause = this.pauses.get(id);
+    if (pause) {
+      await pause.promise;
+      if (signal.aborted || action !== 'browser_snapshot')
+        throw fail('Manual control ended. Refresh tabs and snapshots before continuing.');
+    }
+    if (action === 'browser_files' && files) {
+      this.require(id);
+      return files.list();
+    }
     this.require(id);
     if (action === 'browser_tabs') return this.state(id).tabs;
     if (action === 'browser_handoff') {
@@ -379,7 +483,7 @@ export class Browsers extends EventEmitter {
           })
           .strict()
           .parse(result);
-      return z
+      const snapshot = z
         .object({
           url: z.string().max(8192),
           title: z.string().max(500),
@@ -408,12 +512,33 @@ export class Browsers extends EventEmitter {
         })
         .strict()
         .parse(result);
+      const tabs = this.state(id).tabs;
+      const current = tabs.find((t) => t.id === tab);
+      if (current) {
+        this.needsSnapshot.get(id)?.delete(tab);
+        current.title = snapshot.title;
+        current.url = browserTabSchema.shape.url.parse(snapshot.url);
+        this.store.db
+          .prepare('UPDATE browser_sessions SET tabs=? WHERE conversationId=?')
+          .run(JSON.stringify(tabs), id);
+      }
+      return snapshot;
     }
     if (action !== 'browser_actions') throw fail('Unknown browser tool.');
     const batch = browserBatchSchema.parse(args);
     for (const a of batch.actions)
       if (a.tab && !this.state(id).tabs.some((t) => t.id === a.tab))
         throw fail('Tab is not attached to this conversation.');
+    if (
+      batch.actions.some(
+        (a) => a.tab && this.needsSnapshot.get(id)?.has(a.tab) && a.kind !== 'activate',
+      )
+    )
+      throw fail('Read the tab again after manual control.');
+    const transfer = batch.actions.find((a) => a.kind === 'download' || a.kind === 'upload');
+    if (transfer && (!files || batch.actions.length !== 1))
+      throw fail('Review each file transfer separately.');
+    const upload = transfer?.kind === 'upload' ? await files!.upload(transfer.fileId!) : undefined;
     const prepared = z
       .array(preparedActionSchema)
       .min(1)
@@ -424,16 +549,35 @@ export class Browsers extends EventEmitter {
       prepared.some((p, i) => JSON.stringify(p.action) !== JSON.stringify(batch.actions[i]))
     )
       throw fail('Browser returned a mismatched action plan.');
+    const reviewPlans = structuredClone(prepared);
+    if (transfer) {
+      const plan = reviewPlans[0];
+      if (!plan.review || !plan.destination || (transfer.kind === 'download' && !plan.filename))
+        throw fail('Transfer requires a specific destination and review.');
+      if (upload)
+        plan.reason =
+          'Upload ' +
+          upload.name +
+          ' (' +
+          upload.size +
+          ' bytes) to this website. The site may send it immediately.';
+    }
     if (prepared.some((p) => p.review))
-      await this.review(id, runId, batch.summary, prepared, signal);
+      await this.review(id, runId, batch.summary, reviewPlans, signal);
     const results: unknown[] = [];
     for (const p of prepared) {
       if (signal.aborted) throw fail('Task stopped.');
       try {
+        const payload = upload ? { ...p, upload } : p;
         const result = z
-          .object({ ok: z.literal(true), tab: browserTabSchema, notice: z.string().max(1000) })
+          .object({
+            ok: z.literal(true),
+            tab: browserTabSchema,
+            notice: z.string().max(1000),
+            data: z.string().max(14_000_000).optional(),
+          })
           .strict()
-          .parse(await this.command(id, runId, 'execute', p, signal));
+          .parse(await this.command(id, runId, 'execute', payload, signal));
         const b = this.binding(id)!;
         const tabs: BrowserTab[] = JSON.parse(b.tabs);
         const found = tabs.findIndex((t) => t.id === result.tab.id);
@@ -445,7 +589,11 @@ export class Browsers extends EventEmitter {
         this.store.db
           .prepare('UPDATE browser_sessions SET tabs=? WHERE conversationId=?')
           .run(JSON.stringify(tabs), id);
-        results.push(result);
+        const { data, ...receipt } = result;
+        if (p.action.kind === 'download') {
+          if (!data || !files || signal.aborted) throw fail('Download unavailable.');
+          results.push({ ...receipt, source: await files.import(p.filename!, data) });
+        } else results.push(receipt);
         this.emit('change', id);
       } catch (e) {
         return {

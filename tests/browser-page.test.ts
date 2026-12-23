@@ -118,3 +118,42 @@ test('search and normal navigation classify separately from unknown/autosaving c
     f.dom.window.close();
   }
 });
+
+test('transfers need review and recheck the exact link and form destination', async () => {
+  const f = fixture();
+  try {
+    const document = f.dom.window.document;
+    document.body.innerHTML =
+      '<a href="/data.csv" download="report.csv">Export</a><form role="search" action="/upload"><input type="file" aria-label="File"></form>';
+    const upload = f.page('prepare', {
+      kind: 'upload',
+      tab: '1',
+      ref: f.ref('File'),
+      fileId: 'output:result.csv',
+    });
+    assert.equal(upload.review, true);
+    assert.equal(upload.destination, 'http://internal.test/upload');
+    document.querySelector('form')!.action = '/other';
+    assert.throws(() => f.page('execute', upload), /changed after review/);
+    let requests = 0;
+    f.dom.window.fetch = async (url) => {
+      requests++;
+      assert.equal(String(url), 'http://internal.test/data.csv');
+      return new Response('count\n42', { headers: { 'Content-Type': 'text/csv' } });
+    };
+    const action = { kind: 'download', tab: '1', ref: f.ref('Export') };
+    const download = f.page('prepare', action);
+    assert.equal(download.review, true);
+    assert.equal(download.filename, 'report.csv');
+    assert.equal(requests, 0);
+    const received = await f.page('execute', download);
+    assert.equal(Buffer.from(received.data, 'base64').toString(), 'count\n42');
+    document.querySelector('a')!.href = '/changed.csv';
+    assert.throws(() => f.page('execute', download), /changed after review/);
+    document.querySelector('a')!.href = 'https://other.test/export.csv';
+    assert.throws(() => f.page('prepare', action), /direct link/);
+    assert.equal(requests, 1);
+  } finally {
+    f.dom.window.close();
+  }
+});

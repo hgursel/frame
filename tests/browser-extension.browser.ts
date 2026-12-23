@@ -1,12 +1,13 @@
 // Real unpacked Chrome extension + real Pi worker, with a deterministic local model and fixture website.
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
+import { BrowserFiles } from '../server/browser/files.js';
 import { createApp } from '../server/app.js';
 import { waitUntil } from './helpers.js';
 const root = await mkdtemp(path.join(tmpdir(), 'frame-extension-ui-'));
@@ -19,9 +20,13 @@ const model = createServer(async (req, res) => {
   const b = JSON.parse(raw);
   modelRequests.push(b);
   let planned: any;
-  if (step === 0) planned = { name: 'browser_tabs', args: {} };
+  if (step === 0)
+    planned = {
+      name: 'browser_actions',
+      args: { summary: 'Open records', actions: [{ kind: 'navigate', url: siteURL }] },
+    };
   if (step === 1) {
-    tab = JSON.parse(b.messages.at(-1).content)[0].id;
+    tab = JSON.parse(b.messages.at(-1).content).results[0].tab.id;
     planned = { name: 'browser_snapshot', args: { tab } };
   }
   if (step === 2) {
@@ -68,12 +73,18 @@ const model = createServer(async (req, res) => {
 });
 await new Promise<void>((r) => model.listen(0, '127.0.0.1', r));
 const website = createServer((_req, res) => {
+  if (_req.url === '/records.csv') {
+    res.setHeader('Content-Type', 'text/csv');
+    res.end('id,department\n42,Engineering');
+    return;
+  }
   res.setHeader('Content-Type', 'text/html');
   res.end(
-    `<!doctype html><html><body><h1>Employee record 42</h1><table><tr><th>Record</th><th>Name</th></tr><tr><td>42</td><td>Example Person</td></tr></table><form onsubmit="event.preventDefault(); window.saves=(window.saves||0)+1; document.getElementById('status').textContent='Saved '+document.getElementById('department').value"><label>Department<input id="department" value="Operations"></label><button>Save record 42</button></form><p id="status">Not saved</p><input type="password" aria-label="Password" value="never-send-this"><div id="shadow"></div><script>document.getElementById('shadow').attachShadow({mode:'open'}).innerHTML='<button>Shadow control</button>'</script></body></html>`,
+    `<!doctype html><html><body><a download="records.csv" href="/records.csv">Download CSV</a><label>Attach file<input type="file" id="file"></label><h1>Employee record 42</h1><table><tr><th>Record</th><th>Name</th></tr><tr><td>42</td><td>Example Person</td></tr></table><form onsubmit="event.preventDefault(); window.saves=(window.saves||0)+1; document.getElementById('status').textContent='Saved '+document.getElementById('department').value"><label>Department<input id="department" value="Operations"></label><button>Save record 42</button></form><p id="status">Not saved</p><input type="password" aria-label="Password" value="never-send-this"><div id="shadow"></div><script>document.getElementById('shadow').attachShadow({mode:'open'}).innerHTML='<button>Shadow control</button>'</script></body></html>`,
   );
 });
 await new Promise<void>((r) => website.listen(0, '127.0.0.1', r));
+const siteURL = `http://127.0.0.1:${(website.address() as any).port}/`;
 execFileSync(
   'openssl',
   [
@@ -160,7 +171,7 @@ try {
     headless: true,
     ignoreDefaultArgs: ['--disable-extensions'],
     ignoreHTTPSErrors: true,
-    viewport: { width: 440, height: 1000 },
+    viewport: { width: 1300, height: 1000 },
     args: [
       '--no-sandbox',
       '--ignore-certificate-errors',
@@ -175,51 +186,51 @@ try {
   panel.setDefaultTimeout(30000);
   const errors: string[] = [];
   panel.on('pageerror', (e) => errors.push(e.message));
-  await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+  await panel.goto(`chrome-extension://${extensionId}/popup.html`);
   await panel.getByLabel('Frame HTTPS address').fill(origin);
   await panel.getByLabel('One-time pairing code').fill(f.browser.pairCode(user.id).code);
   await panel.getByRole('button', { name: 'Connect Frame', exact: true }).click();
-  await expect(panel.getByLabel('Project', { exact: true })).toBeVisible();
-  await panel.getByLabel('Project', { exact: true }).selectOption(project.id);
-  await panel.getByRole('button', { name: 'New chat', exact: true }).click();
-  const selectedChat = panel.getByLabel('Conversation', { exact: true });
-  await expect(selectedChat).toHaveValue(/.+/);
-  const conversationId = await selectedChat.inputValue();
-  assert.ok(conversationId);
-  const site = await context.newPage();
-  await site.goto(`http://127.0.0.1:${(website.address() as any).port}`);
-  await site.bringToFront();
-  const attached = await panel.evaluate(
-    async (id) =>
-      (globalThis as any).chrome.runtime.sendMessage({ type: 'attach', conversationId: id }),
-    conversationId,
-  );
-  assert.equal(attached.error, undefined, attached.error);
-  await expect(panel.getByText('1 attached tab', { exact: true })).toBeVisible();
-  await panel
-    .getByLabel('Message Frame')
-    .fill(
-      'Change record 42 department to Engineering, save it, and verify with a screenshot and page text.',
-    );
-  await panel.getByLabel('Send message', { exact: true }).click();
-  await expect(panel.getByRole('button', { name: 'Approve listed actions' })).toBeVisible({
-    timeout: 45000,
-  });
-  assert.equal(await site.locator('#department').inputValue(), 'Operations');
-  assert.equal(await site.evaluate(() => (window as any).saves || 0), 0);
-  // Approve from the main Frame website, demonstrating shared conversation/review state.
+  await expect(panel.getByText('Connected to Frame')).toBeVisible();
+  await panel.close();
   const web = await context.newPage();
+  web.on('pageerror', (e) => errors.push(e.message));
   await context.request.post(`${origin}/api/auth/login`, {
     headers: { origin },
     data: { username: 'tester', password: 'browser-test-password' },
   });
+  const conversationId = f.store.createConversation(project.id).id;
   await web.goto(`${origin}/?conversation=${conversationId}`);
-  await expect(web.getByRole('button', { name: 'Approve listed actions' })).toBeVisible();
+  await web.getByLabel('Add attachments').click();
+  const toggle = web.getByRole('switch', { name: 'Browser for this chat' });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await web
+    .getByLabel('Message Frame')
+    .fill('Open the records and change record 42, save and verify.');
+  await web.getByLabel('Send message', { exact: true }).click();
+  try {
+    await expect(web.getByRole('button', { name: 'Approve listed actions' })).toBeVisible({
+      timeout: 35000,
+    });
+  } catch (error) {
+    console.error(
+      errors,
+      await web.locator('body').innerText(),
+      JSON.stringify(f.runner.snapshot(conversationId)).slice(-2200),
+      await worker.evaluate(() => (globalThis as any).chrome.storage.session.get(null)),
+    );
+    throw error;
+  }
+  const site = context.pages().find((p) => p.url() === siteURL)!;
+  assert.ok(site);
+  assert.equal(await site.locator('#department').inputValue(), 'Operations');
+  assert.equal(await site.evaluate(() => (window as any).saves || 0), 0);
   await web.getByRole('button', { name: 'Approve listed actions' }).click();
   await expect(site.locator('#status')).toHaveText('Saved Engineering', { timeout: 30000 });
   await waitUntil(() => !f.runner.active.has(conversationId), 45000);
   assert.equal(await site.evaluate(() => (window as any).saves), 1);
-  await expect(panel.getByText('Record 42 is now in Engineering.', { exact: false })).toBeVisible({
+  await expect(web.getByText('Record 42 is now in Engineering.', { exact: false })).toBeVisible({
     timeout: 10000,
   });
   const history = f.runner.snapshot(conversationId);
@@ -234,7 +245,7 @@ try {
     !modelRequests[0].tools.some((t: any) => t.function.name === 'bash'),
     'Browser runs cannot bypass approvals through host tools',
   );
-  await panel.screenshot({
+  await web.screenshot({
     path: process.env.FRAME_BROWSER_SCREENSHOT || '/tmp/frame-browser-panel.png',
     fullPage: true,
   });
@@ -273,6 +284,58 @@ try {
   assert.equal(outcome.stopped, true);
   assert.match(outcome.error, /changed/);
   assert.equal(await site.locator('#department').inputValue(), 'User edited');
+  const files = new BrowserFiles(f.knowledge, conversationId, new Set());
+  const perform = (action: any) =>
+    f.browser.invoke(
+      conversationId,
+      'manual',
+      'browser_actions',
+      { summary: 'Test transfer', actions: [action] },
+      new AbortController().signal,
+      files,
+    ) as Promise<any>;
+  const transfer = async (action: any) => {
+    const attempt = perform(action);
+    await waitUntil(() => !!f.browser.state(conversationId).review);
+    const review = f.browser.state(conversationId).review!;
+    assert.ok(review.actions[0].destination);
+    f.browser.decide(conversationId, review.id, 'manual', true);
+    const result = await attempt;
+    assert.ok(!result.stopped, JSON.stringify(result));
+    return result.results[0];
+  };
+  const download = await transfer({
+    kind: 'download',
+    tab,
+    ref: snap.elements.find((e: any) => e.role === 'download').ref,
+  });
+  assert.match(download.source.text, /Engineering/);
+  await assert.rejects(files.upload(download.source.id), /explicitly attached/);
+  await writeFile(
+    path.join(f.store.artifacts(f.store.conversation(conversationId)!), 'result.csv'),
+    'amount\n3',
+  );
+  await transfer({
+    kind: 'upload',
+    fileId: 'output:result.csv',
+    tab,
+    ref: snap.elements.find((e: any) => e.role === 'file').ref,
+  });
+  assert.equal(await site.locator('#file').evaluate((e: any) => e.files[0].text()), 'amount\n3');
+  const second = await perform({ kind: 'navigate', url: siteURL + 'next' });
+  assert.equal(second.results.length, 1, JSON.stringify(second));
+  assert.equal(f.browser.state(conversationId).tabs.length, 2);
+  const win = await worker.evaluate(async () =>
+    (await (globalThis as any).chrome.windows.getAll({ populate: true })).map((w: any) =>
+      w.tabs.map((t: any) => t.id),
+    ),
+  );
+  assert.ok(
+    win.some(
+      (ids: number[]) =>
+        ids.includes(Number(tab)) && ids.includes(Number(second.results[0].tab.id)),
+    ),
+  );
   assert.deepEqual(errors, []);
   console.log(
     'Frame browser extension acceptance passed: real extension, real Pi worker, shared review, screenshot, no replay, stale targets.',

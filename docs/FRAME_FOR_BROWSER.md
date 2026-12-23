@@ -1,48 +1,30 @@
 # Frame for Browser
 
-Frame's Chrome extension connects an employee's browser to their personal Frame account over trusted HTTPS. Use the side panel or the Frame website to continue the same project conversation. The model stays on the administrator-configured OpenAI-compatible endpoint.
+Start in Frame chat. Chrome opens the first requested site in a separate window using your existing website sign-ins. Follow-up requests reuse that window until you close it. Frame can work with several task tabs and their website popups. It does not automatically take over unrelated tabs, even ones you add to the same window.
 
-## Enable and install
+## Setup
 
-1. Update Frame and run `npm ci && npm run build`. This also builds `dist/browser-extension/` and `dist/frame-browser.zip`. Start/restart Frame normally.
-2. In **Admin → Plugins → Frame for Browser**, enable browser capability for all accounts. It is disabled by default.
-3. Each project owner enables **Frame for Browser** under **Project settings → Plugins**.
-4. In **Settings → Frame for Browser**, download the extension ZIP and unzip it to a durable folder on Windows.
-5. In Chrome, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the extracted folder containing `manifest.json`. Pin Frame in the toolbar if desired.
-6. Each user creates their own pairing code in Frame Settings, opens the Frame extension, and enters their HTTPS Frame address and the code. Codes are single use, expire in ten minutes, and must be kept private. The extension does not request the user's Frame password.
-7. Select a project and conversation (or create one). Bring the desired website tab to the front, then choose **Attach current tab** in the side panel. Repeat for additional tabs. Only attached tabs and tabs created for the task are available to that conversation.
+1. Run `npm ci && npm run build` and restart Frame behind trusted HTTPS. Enable **Admin → Plugins → Frame for Browser**. Each project owner makes Browser available under **Project settings → Plugins**. The optional default starts off. Chats without an override follow the project default.
+2. Open **Settings → Frame for Browser**. Download and extract the ZIP into a durable folder. In Chrome 120+ on Windows, open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. For an existing install, replace its extracted contents and reload the extension. Review new display and notification permissions. Old side-panel builds are incompatible with the new API.
+3. Create a one-time pairing code in Frame. Click the extension icon, enter the Frame HTTPS address and code, name the device and connect. Codes expire in 10 minutes. Pairing lasts 30 days unless revoked sooner. Keep Chrome running. When several browsers are paired, select one in Frame Settings. Use the paired profile on the same computer as Frame for reliable display placement.
+4. In Frame's **+** menu, enable **Browser**. Try “Open our ticket portal, find the open tickets and compare the two oldest records in separate tabs.” Enabling Browser alone opens no window. The first navigation opens one.
+5. Adjust monitor placement, maximization and notifications in Frame Settings on that device. Frame requests the other display where available. The OS controls final placement. The first window comes to the front. Later tab changes stay inside it. Results appear in Frame and the window stays open.
 
-Requires Chrome 120+ on Windows and a certificate trusted by Chrome. Test the current managed Chrome build and organizational extension policies before distribution. The extension package supports all Frame accounts; it does not automatically install on employee computers. Managed deployment/signing or Web Store publication is a separate distribution step. Chrome policies may prohibit unpacked extensions. The server's download route expects the normal repository working directory, matching `npm start`.
+The extension uses the existing Frame server. Reverse proxies should support WebSocket upgrades on `/api/browser/device/wake`. The socket signals that work is ready. HTTPS polling also works when upgrades are unavailable. No native helper, external relay or additional model endpoint is required. Managed distribution and Chrome policy approval are deployment decisions.
 
-No desktop helper or additional model server is required. The extension polls the configured Frame server, not a third-party relay. Browser credentials expire after 30 days and can be revoked in Settings. Website passwords/cookies are not exported; normal existing browser sessions are used.
+## Supervision
 
-## Use
+- Sign in or complete MFA on the website and click **Continue** in Frame. Chrome can notify you about pending reviews. All prompts and approval buttons stay in Frame.
+- **Take control** pauses browser commands during a run. Navigate manually, then continue in Frame. Recheck any action already sent before retrying. **Stop** cancels the task. The toolbar popup also offers an emergency stop. Closing the final task tab ends its session. Releasing tabs leaves the website open.
+- Normal link navigation, search and scrolling are best-effort classifications. Unrecognized controls, forms and potential autosaves can require review. Check the site, record, values and exact batch before approving. A batch can partially complete. No automatic replay or rollback occurs.
+- **Downloads** require individual approval in Frame. A named direct link on the current site can import a UTF-8 CSV, TXT, Markdown, PDF or DOCX file up to 10 MiB into this chat's Sources. PDF and DOCX extraction require document tools. A custom export, redirect, cross-site link or browser-native dialog may require downloading the file yourself and attaching it in Frame. No monitoring of your Downloads folder occurs.
+- **Analysis** uses a Python tool in an offline bubblewrap environment. Python sees selected chat sources read-only and can write to the current chat's output folder. Install Frame's managed document tools for pandas and related libraries. Linux must allow unprivileged namespaces, including a network namespace. No host fallback is provided. General shell tools and executable skills remain disabled for browser runs.
+- **Uploads** require separate approval of the exact file and website. Only outputs from this conversation and files explicitly attached in this conversation qualify. Imported files need explicit attachment before direct upload. A visible standard file input can accept a file up to 10 MiB. Selecting it can trigger immediate transmission. Check the displayed website and form destination carefully. The receiving site controls its own subsequent processing.
 
-Ask Frame to read a page, extract a table, find a record, navigate, fill fields, or prepare changes. Page text and controls receive short-lived references; Frame rereads pages as they change. Open shadow roots and injectable frames are included. New task tabs and recognized popups are grouped under **Frame task**. Browser controls show attached tabs, online status, reviews, and Disconnect. **Open this conversation in Frame** opens the same chat in the main website.
+## Scope and acceptance
 
-Website-changing operations show a review with exact actions, targets, site addresses, and field values. One approval covers only the displayed batch. Execution stops after a failed/uncertain action and reports completed actions separately; batches are not transactions and cannot generally be rolled back. Approvals expire after fifteen minutes. A changed target or human interaction with the page invalidates prepared actions. Dependent actions on a future page require a fresh snapshot and, when consequential, another review.
+Device tokens can claim and complete scoped commands, report child tabs and release their own sessions. They cannot send prompts, browse chat history, fetch arbitrary files or approve actions. Browser sessions use per-account ownership checks. A worker restart restores only tab grants in Chrome session storage that still match Frame. Browser or server restarts can end control. Interrupted tasks never automatically resume. Browser conversations stay excluded from automatic knowledge learning. Used extracts and screenshots remain in the chat.
 
-Reading, normal link navigation, scrolling, and recognizable search controls do not prompt. Unknown fields and controls are conservatively reviewed because some websites autosave on input. Search/navigation classification is a best-effort interpretation of the DOM, **not a guarantee that a website cannot change state**. Review the target site's behavior during acceptance, especially unusual GET endpoints, custom search handlers, and autosaving forms. No arbitrary JavaScript evaluation, raw CDP tool, cookie API, filesystem access, file upload, or website download tool is exposed to the model.
+Snapshots include limited page text, tables and up to 300 controls. Screenshots require a vision model and Chrome debugger permission. Closed shadow roots, unusual frames, native dialogs, CAPTCHA and controls requiring trusted input can need human intervention. Browser automation is unavailable in incognito, Excel and scheduled runs.
 
-Login, MFA, CAPTCHA, protected fields, and unsupported controls use **Continue** handoffs. The user acts in the website and then resumes the agent. Some applications require trusted input events, closed shadow roots, custom controls, or browser-native dialogs that this first version cannot automate; handoff is the fallback. It does not promise compatibility with every website.
-
-Snapshots include bounded visible text, tables as page text, and up to 300 interactive controls, including select options. Truncation is explicit and returned text is additionally budgeted for the model context. Screenshots require image support in Admin → Model; they use Chrome's debugger screenshot API and may show Chrome's debugging notice. Screenshots are viewport captures, not full-page captures. Chrome may prevent debugger attachment on managed/restricted pages or when another debugger is attached.
-
-## Data and isolation
-
-- Each browser is paired to one Frame account. Ownership checks apply to projects, chats, images, approvals, command claims, and results. Browser tokens cannot administer Frame, send email, or approve SQL writes.
-- Tabs are assigned to one conversation per device. The model cannot select another account's browser. The extension refuses to automate the configured Frame website itself and exposes no public website messaging endpoint.
-- Browser-used conversations remain excluded from nightly knowledge/method learning, even after disconnect/revocation. Extracts and screenshots used by tools are persisted in the authoritative Pi conversation. Derived assistant prose is also excluded from automatic learning. Use the main Frame UI's explicit Save to knowledge workflow when desired.
-- Website content remains untrusted reference data. Attached-browser runs do not expose host shell/file tools, preventing those tools from bypassing browser approvals. Other explicitly enabled built-in tools keep their own controls.
-- Commands are delivered once. A failed delivery/result is not retried automatically. Before each execute command, the extension verifies that the server still considers it live. Stop cannot undo an already dispatched website action.
-- Disconnect cancels pending reviews/commands. Browser/service-worker or server restarts require explicit reattachment. Keep Chrome running and the Frame side panel open for reliable responsiveness. Background worker suspension or sleeping computers may cause timeout; no offline/scheduled browser execution is provided.
-- Paired-device secrets are hashed on the server and stored in Chrome extension-local storage accessible only to trusted extension contexts. Local machine administrators still control browser profiles and the Frame data directory.
-
-## Development and acceptance
-
-- `npm run check`
-- `npm test` includes authorization, single-delivery, cancellation, partial outcome, retention, and real Pi SDK integration tests against a simulated device.
-- `npm run build` builds Frame and the distributable extension; `npm run build:browser` builds only the extension.
-- `npm run test:browser-extension` loads the real extension in Chromium and runs a local fixture website through the real Pi worker with a deterministic model. It checks shared approval from the main UI, form updates, screenshots, credential-field exclusion, and stale-target rejection. Set `FRAME_BROWSER_EXECUTABLE` for a local Chromium binary. CI installs full Chromium, not only the headless shell.
-
-Before broad internal use, validate on Windows Chrome with the actual model: login/MFA, navigation and popups, tables, iframe/custom controls, ordinary forms, autosave, review accuracy, Stop, network interruption after submission, revoked/disabled accounts, and two users working simultaneously. Automated fixture tests do not establish compatibility with private company websites or the production model.
+Run `npm run check`, `npm test`, `npm run build` and `npm run test:browser-extension` with full Chromium. The extension fixture uses the real Pi worker with a deterministic model and local test site. Verify physical dual-monitor placement, managed Chrome policy, login, notifications, custom controls, uploads, cancellation and actual model behavior on the intended Windows machines before rollout.

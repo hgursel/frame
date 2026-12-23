@@ -55,11 +55,11 @@ async function fixture() {
 test('browser device scopes, account isolation, one-time pairing and revocation', async () => {
   const f = await fixture();
   try {
-    assert.equal((await f.call('/projects')).statusCode, 200);
+    assert.equal((await f.call('/projects')).statusCode, 403);
     assert.equal(
       (await f.call(`/conversations/${f.chat.id}/browser`, 'GET', undefined, f.other.token))
         .statusCode,
-      404,
+      403,
     );
     assert.equal((await f.call('/admin/users')).statusCode, 403);
     assert.equal((await f.call('/settings', 'PUT', {})).statusCode, 403);
@@ -76,7 +76,7 @@ test('browser device scopes, account isolation, one-time pairing and revocation'
           f.other.token,
         )
       ).statusCode,
-      404,
+      403,
     );
     assert.equal((await f.call('/browser/device/poll')).headers['cache-control'], 'no-store');
     const code = f.browser.pairCode(f.alice.id).code;
@@ -89,7 +89,7 @@ test('browser device scopes, account isolation, one-time pairing and revocation'
     assert.equal(p.statusCode, 200, p.body);
     assert.throws(() => f.browser.pair(code, 'replay'), /invalid or expired/);
     f.browser.revoke(f.alice.id, f.pair.id);
-    assert.equal((await f.call('/projects')).statusCode, 401);
+    assert.equal((await f.call('/browser/device/poll')).statusCode, 401);
     assert.equal(f.browser.state(f.chat.id).device, undefined);
     assert.ok(f.browser.used(f.chat.id), 'revoking a device must preserve learning exclusion');
   } finally {
@@ -206,7 +206,7 @@ test('stop, disable, ownership checks, disconnect, screenshot support and stale 
     assert.ok(f.browser.state(f.chat.id).review?.handoff);
     f.browser.setEnabled(false);
     await assert.rejects(p, /cancelled/);
-    assert.equal((await f.call('/projects')).statusCode, 401);
+    assert.equal((await f.call('/browser/device/poll')).statusCode, 401);
     assert.ok(f.browser.used(f.chat.id));
   } finally {
     await f.cleanup();
@@ -336,5 +336,201 @@ test('real Pi worker exposes browser tools, waits for approved execution, and pe
     await f.cleanup();
     model.closeAllConnections();
     await new Promise<void>((r) => model.close(() => r()));
+  }
+});
+
+test('Frame starts without a tab, preserves chat ownership and drops closed sessions', async () => {
+  const f = await fixture();
+  try {
+    const id = f.store.createConversation(f.project.id).id;
+    const placement = {
+      otherScreen: true,
+      notify: true,
+      maximize: true,
+      screenX: 500,
+      screenY: 300,
+    };
+    assert.equal(f.browser.defaultOn(f.project.id), false);
+    f.browser.poll(f.other.id);
+    assert.throws(() => f.browser.startChat(f.alice.id, id, f.other.id, placement));
+    f.browser.startChat(f.alice.id, id, f.pair.id, placement);
+    assert.deepEqual(f.browser.state(id).tabs, []);
+    assert.equal(f.browser.poll(f.other.id).sessions.length, 0);
+    assert.equal(
+      f.browser.poll(f.pair.id).sessions.find((s) => s.conversationId === id)?.placement,
+      placement,
+    );
+    assert.equal(
+      (await f.call('/browser/device/release', 'POST', { id }, f.other.token)).statusCode,
+      404,
+    );
+    assert.equal((await f.call('/browser/device/release', 'POST', { id })).statusCode, 200);
+    assert.equal(f.browser.state(id).device, undefined);
+    assert.equal(f.browser.used(id), true);
+    assert.equal(f.store.updateConversation(id, { browserEnabled: true }).browserEnabled, true);
+    assert.equal(f.store.conversation(id)?.browserEnabled, true);
+    assert.equal(f.store.updateConversation(id, { browserEnabled: null }).browserEnabled, null);
+  } finally {
+    await f.cleanup();
+  }
+});
+test('take control invalidates older commands and gates the next browser call', async () => {
+  const f = await fixture();
+  try {
+    const id = f.chat.id,
+      run = randomUUID(),
+      signal = new AbortController().signal;
+    const pending = f.browser.invoke(id, run, 'browser_snapshot', { tab: f.tab.id }, signal);
+    const old = f.browser.poll(f.pair.id).command!;
+    f.browser.takeControl(id, run);
+    await assert.rejects(pending, /Manual control/);
+    assert.throws(() => f.browser.respond(f.pair.id, old.id, {}), /expired/);
+    const waiting = f.browser.invoke(id, run, 'browser_actions', {}, signal);
+    const r = f.browser.state(id).review!;
+    assert.ok(r.takeover);
+    assert.equal(
+      (
+        await f.call('/conversations/' + id + '/browser/reviews/' + r.id, 'POST', {
+          runId: run,
+          approve: true,
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal(f.browser.poll(f.pair.id).command, undefined);
+    f.browser.decide(id, r.id, run, true);
+    await assert.rejects(waiting, /Refresh tabs/);
+    assert.equal(f.browser.state(id).review, undefined);
+  } finally {
+    await f.cleanup();
+  }
+});
+test('browser transfers require approval and restrict uploads to explicit chat files and generated outputs', async () => {
+  const f = await fixture();
+  try {
+    const { BrowserFiles } = await import('../server/browser/files.js');
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const root = f.store.artifacts(f.chat);
+    await mkdir(root, { recursive: true });
+    await writeFile(path.join(root, 'result.csv'), 'total\n55');
+    const files = new BrowserFiles(f.knowledge, f.chat.id, new Set());
+    const run = randomUUID(),
+      signal = new AbortController().signal;
+    const action = { kind: 'download', tab: f.tab.id, ref: '0/abc:1' };
+    const request = () =>
+      f.browser.invoke(
+        f.chat.id,
+        run,
+        'browser_actions',
+        { summary: 'Read table', actions: [action] },
+        signal,
+        files,
+      );
+    const prepare = async () => {
+      const command = f.browser.poll(f.pair.id).command!;
+      assert.equal(command.kind, 'prepare');
+      f.browser.respond(f.pair.id, command.id, [
+        {
+          action,
+          url: f.tab.url,
+          title: 'Records',
+          label: 'Get CSV',
+          fingerprint: 'abc',
+          review: true,
+          filename: 'report.csv',
+          destination: f.tab.url + '/report.csv',
+          reason: 'Import',
+        },
+      ]);
+      await waitUntil(() => !!f.browser.state(f.chat.id).review);
+      assert.equal(f.browser.poll(f.pair.id).command, undefined);
+      return f.browser.state(f.chat.id).review!;
+    };
+    const denied = request();
+    const first = await prepare();
+    f.browser.decide(f.chat.id, first.id, run, false);
+    await assert.rejects(denied, /declined/);
+    assert.equal(f.browser.poll(f.pair.id).command, undefined);
+    const accepted = request();
+    const second = await prepare();
+    f.browser.decide(f.chat.id, second.id, run, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    const cmd = f.browser.poll(f.pair.id).command!;
+    const data = Buffer.from('total\n42').toString('base64');
+    f.browser.respond(f.pair.id, cmd.id, { ok: true, tab: f.tab, notice: 'Imported', data });
+    const result = (await accepted) as any;
+    assert.ok(!JSON.stringify(result).includes(data));
+    const doc = result.results[0].source;
+    assert.match(doc.text, /42/);
+    assert.equal(f.knowledge.list(f.project.id).length, 0);
+    await assert.rejects(files.upload(doc.id), /explicitly/);
+    await assert.rejects(files.upload('output:../result.csv'), /explicitly/);
+    const allowed = new BrowserFiles(f.knowledge, f.chat.id, new Set([doc.id]));
+    assert.equal((await allowed.upload(doc.id)).data, data);
+    assert.equal((await files.upload('output:result.csv')).name, 'result.csv');
+    const projectFile = await f.knowledge.add(f.project.id, 'report.csv', Buffer.from('private'));
+    await assert.rejects(files.upload(projectFile.id), /explicitly/);
+    const selected = new BrowserFiles(f.knowledge, f.chat.id, new Set([projectFile.id]));
+    assert.equal((await selected.upload(projectFile.id)).name, 'report.csv');
+    const other = new BrowserFiles(
+      f.knowledge,
+      f.store.createConversation(f.project.id).id,
+      new Set([doc.id]),
+    );
+    await assert.rejects(other.upload(doc.id));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test('browser analysis reads selected CSV files offline and writes a chat output', async (t) => {
+  const { analyzeBrowserFiles } = await import('../server/browser/files.js');
+  const { sandboxExec, sandboxArgs } = await import('../server/sandbox.js');
+  const { mkdir, readFile } = await import('node:fs/promises');
+  const f = await fixture();
+  try {
+    const writable = f.store.artifacts(f.chat);
+    await mkdir(writable, { recursive: true });
+    const config = {
+      writable,
+      readonly: [],
+      hidden: [f.store.root],
+      pythonPath: process.env.FRAME_PYTHON,
+    };
+    const signal = new AbortController().signal;
+    const doc = await f.knowledge
+      .forConversation(f.chat.id)
+      .add(f.project.id, 'data.csv', Buffer.from('count\n2\n3'));
+    const outside = await f.knowledge.add(f.project.id, 'outside.csv', Buffer.from('private'));
+    const analyze = (ids: string[], code: string) =>
+      analyzeBrowserFiles(f.knowledge, f.chat.id, { ids, code }, config, signal);
+    await assert.rejects(analyze([outside.id], 'print(1)'), /not found/);
+    const plan = sandboxArgs({ ...config, offline: true }, [
+      '/usr/bin/python3',
+      '-I',
+      '-c',
+      'print(1)',
+    ]);
+    assert.ok(plan.includes('--unshare-net'));
+    assert.ok(!plan.includes('/bin/bash'));
+    try {
+      await sandboxExec({ ...config, offline: true }, ['/usr/bin/true'], signal, 5);
+    } catch {
+      await assert.rejects(analyze([doc.id], 'print(1)'), /Isolated/);
+      t.diagnostic('Network namespaces unavailable. Verified fail-closed behavior.');
+      return;
+    }
+    const program = [
+      'import csv, socket, pathlib',
+      'assert all(name == "lo" for _, name in socket.if_nameindex())',
+      'with open(inputs[0]) as src: total=sum(int(r["count"]) for r in csv.DictReader(src))',
+      'pathlib.Path("total.txt").write_text(str(total))',
+      'print(total)',
+    ].join('\n');
+    assert.equal((await analyze([doc.id], program)).trim(), '5');
+    assert.equal(await readFile(path.join(writable, 'total.txt'), 'utf8'), '5');
+    await assert.rejects(analyze([doc.id], 'open(inputs[0],"w")'), /Isolated/);
+  } finally {
+    await f.cleanup();
   }
 });

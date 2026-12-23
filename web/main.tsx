@@ -7,7 +7,7 @@ import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './Ch
 import { McpSettings, ProjectMcp, ChatMcp } from './Mcp.js';
 import { activeMcpServers, type ProjectMcpServer } from '../shared/mcp.js';
 import { selectedLevel, type ThinkingSettings } from '../shared/thinking.js';
-import { BrowserControls } from './Browser.js';
+import { BrowserControls, browserTarget } from './Browser.js';
 import { UserSettings, useAppearance } from './UserSettings.js';
 import { ScheduledPanel, ScheduleCards, ScheduledSettings } from './Scheduled.js';
 import { EmailSettings } from './Email.js';
@@ -354,11 +354,19 @@ function Workspace() {
     isIncognito ? 'Skills are unavailable in incognito chats.' : undefined,
   );
   const [servers, setServers] = useState<ProjectMcpServer[]>([]);
+  const [browserProject, setBrowserProject] = useState<{
+    browser: boolean;
+    browserDefault: boolean;
+  }>();
+  const [draftBrowser, setDraftBrowser] = useState<boolean | null>(null);
   const [newSelection, setNewSelection] = useState<string[] | null>(null);
   const [savingControls, setSavingControls] = useState(false);
   const [draftLevel, setDraftLevel] = useState<string>();
   const [incognitoLevel, setIncognitoLevel] = useState<string>();
   const activeChat = chats.find((c) => c.id === chatId);
+  const browserOverride = chatId ? activeChat?.browserEnabled : draftBrowser;
+  const browserOn =
+    !isIncognito && browserProject?.browser && (browserOverride ?? browserProject.browserDefault);
   const selection = chatId ? activeChat?.mcpServers : newSelection;
   const chatList = chats
     .filter(
@@ -375,6 +383,7 @@ function Workspace() {
   }, [projectId]);
   useEffect(() => {
     setNewSelection(null);
+    setDraftBrowser(null);
     setDraftLevel(undefined);
     if (editing) {
       setEditing(false);
@@ -384,7 +393,15 @@ function Workspace() {
   useEffect(() => {
     let live = true;
     setServers([]);
+    setBrowserProject(undefined);
     if (projectId && page === 'chat' && !isIncognito && settings?.supportsTools !== false) {
+      void api<{ browser: boolean; browserDefault: boolean }>(`/projects/${projectId}/plugins`)
+        .then((p) => {
+          if (live) setBrowserProject(p);
+        })
+        .catch((e) => {
+          if (live) setError(e.message);
+        });
       void api<ProjectMcpServer[]>(`/projects/${projectId}/mcp`)
         .then((rows) => {
           if (!live) return;
@@ -405,8 +422,11 @@ function Workspace() {
     const chat = await api<Conversation>(`/conversations/${id}`, 'PATCH', patch);
     setChats((list) => list.map((c) => (c.id === id ? chat : c)));
   }
-  async function changeControls(patch: Pick<Conversation, 'mcpServers' | 'thinkingLevel'>) {
+  async function changeControls(
+    patch: Pick<Conversation, 'mcpServers' | 'thinkingLevel' | 'browserEnabled'>,
+  ) {
     if (!chatId) {
+      if (patch.browserEnabled !== undefined) setDraftBrowser(patch.browserEnabled);
       if (patch.mcpServers !== undefined) setNewSelection(patch.mcpServers);
       if (patch.thinkingLevel !== undefined) setDraftLevel(patch.thinkingLevel ?? undefined);
       return;
@@ -578,6 +598,14 @@ function Workspace() {
   useEffect(() => {
     if (!chatId || snapshot.running) return;
     let live = true;
+    if (browserOn)
+      void api<KnowledgeDocument[]>(`/conversations/${chatId}/files`)
+        .then((files) => {
+          if (live) setChatFiles(files);
+        })
+        .catch((e) => {
+          if (live) setError(e.message);
+        });
     void api<{ name: string }[]>(`/conversations/${chatId}/artifacts`)
       .then((items) => {
         if (live && currentChat.current === chatId) setArtifacts(items);
@@ -625,6 +653,7 @@ function Workspace() {
     temporary = false,
     thinkingLevel?: string,
     mcpServers: string[] | null = null,
+    browserEnabled: boolean | null = null,
   ) => {
     if (!projectId) {
       setPage('project');
@@ -635,6 +664,7 @@ function Workspace() {
       projectId,
       incognito: temporary,
       thinkingLevel,
+      browserEnabled: temporary ? null : browserEnabled,
       mcpServers: temporary ? null : mcpServers,
     });
     if (!temporary) setChats((prev) => [chat, ...prev]);
@@ -665,7 +695,9 @@ function Workspace() {
     setSending(true);
     setError('');
     try {
-      const id = pending?.chatId || chatId || (await newChat(false, draftLevel, newSelection));
+      const target = browserOn ? await browserTarget() : {};
+      const id =
+        pending?.chatId || chatId || (await newChat(false, draftLevel, newSelection, draftBrowser));
       if (!id) return;
       const request = pending || {
         id: requestId(),
@@ -676,6 +708,7 @@ function Workspace() {
       };
       setPending(request);
       await api(`/conversations/${id}/messages`, 'POST', {
+        ...target,
         requestId: request.id,
         text: request.text,
         documentIds: request.documentIds,
@@ -805,6 +838,7 @@ function Workspace() {
             setChatId('');
             setDraftLevel(undefined);
             setNewSelection(null);
+            setDraftBrowser(null);
             setPage('chat');
             setDraft('');
             setAttached([]);
@@ -1455,7 +1489,8 @@ function Workspace() {
                         )
                       }
                       onUploadFiles={async (files) => {
-                        const id = chatId || (await newChat(false, draftLevel, newSelection));
+                        const id =
+                          chatId || (await newChat(false, draftLevel, newSelection, draftBrowser));
                         if (!id) throw new Error('Choose a project first.');
                         try {
                           for (const file of files) {
@@ -1509,6 +1544,40 @@ function Workspace() {
                           change={(ids) => changeControls({ mcpServers: ids })}
                         />
                       )}
+                      {!isIncognito && browserProject?.browser && (
+                        <div className="chat-mcp">
+                          <label>
+                            Browser <span>{browserOn ? 'On' : 'Off'}</span>
+                            <input
+                              type="checkbox"
+                              role="switch"
+                              aria-label="Browser for this chat"
+                              checked={!!browserOn}
+                              disabled={
+                                savingControls ||
+                                sending ||
+                                !!pending ||
+                                snapshot.running ||
+                                uploading ||
+                                restoring ||
+                                switchingPrivacy
+                              }
+                              onChange={(e) =>
+                                void changeControls({ browserEnabled: e.target.checked })
+                              }
+                            />
+                          </label>
+                          {browserOverride != null && (
+                            <button
+                              type="button"
+                              disabled={savingControls || sending || !!pending || snapshot.running}
+                              onClick={() => void changeControls({ browserEnabled: null })}
+                            >
+                              Use project default
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </AttachmentPicker>
                     {settings?.thinking?.enabled && (
                       <ThinkingSlider
@@ -1534,6 +1603,11 @@ function Workspace() {
                         }
                         onSelect={(thinkingLevel) => void changeControls({ thinkingLevel })}
                       />
+                    )}
+                    {browserOn && (
+                      <span className="mcp-count" title="Manage Browser in the + menu">
+                        Browser · On
+                      </span>
                     )}
                     {!isIncognito && !!servers.length && (
                       <span className="mcp-count" title="Change servers in the + menu">

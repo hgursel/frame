@@ -1,4 +1,5 @@
 import { McpService, McpRun } from './mcp/service.js';
+import { BrowserFiles, analyzeBrowserFiles } from './browser/files.js';
 import type { Browsers } from './browser/service.js';
 import type { Scheduled } from './scheduled.js';
 import type { Email } from './email.js';
@@ -260,6 +261,23 @@ export class Runner extends EventEmitter {
     mkdirSync(workDir, { recursive: true, mode: 0o700 });
     this.emit('foreground');
     if (conversation.incognito && !this.ephemeral.has(id)) this.ephemeral.set(id, { entries: [] });
+    const sandbox = {
+      writable: this.store.artifacts(conversation),
+      hidden: [
+        this.store.root,
+        ...(this.skills?.settings().folders || []),
+        fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? '../' : '../../', import.meta.url)),
+      ],
+      readonly: [
+        path.join(this.store.projectPath(project.id), 'knowledge'),
+        path.join(this.store.projectPath(project.id), 'uploads', id),
+        ...(project.toolsEnabled
+          ? (this.skills?.context(project.id) || []).map((s) => s.baseDir)
+          : []),
+        ...(pythonPath ? [path.dirname(path.dirname(pythonPath))] : []),
+      ],
+      pythonPath,
+    };
     const history = conversation.incognito
       ? this.snapshot(id).messages
       : readHistory(this.store.sessionFile(id));
@@ -406,9 +424,28 @@ export class Runner extends EventEmitter {
             if (event.action.startsWith('browser_')) {
               if (!browserContext || !this.browser)
                 throw new Error('Attach a browser to this conversation.');
+              if (event.action === 'browser_python' && this.uploads)
+                return analyzeBrowserFiles(
+                  this.uploads,
+                  id,
+                  event.args,
+                  sandbox,
+                  active.pluginAbort.signal,
+                );
+              const files = this.uploads
+                ? new BrowserFiles(
+                    this.uploads,
+                    id,
+                    new Set(
+                      [...(documents || []), ...history.flatMap((m) => m.attachments || [])].map(
+                        (d) => d.id,
+                      ),
+                    ),
+                  )
+                : undefined;
               deadline.pause();
               return this.browser
-                .invoke(id, runId, event.action, event.args, active.pluginAbort.signal)
+                .invoke(id, runId, event.action, event.args, active.pluginAbort.signal, files)
                 .finally(() => deadline.resume());
             }
             if (event.action === 'schedule_prepare') {
@@ -701,25 +738,7 @@ export class Runner extends EventEmitter {
     child.send(
       {
         cwd: workDir,
-        sandbox: {
-          writable: this.store.artifacts(conversation),
-          hidden: [
-            this.store.root,
-            ...(this.skills?.settings().folders || []),
-            fileURLToPath(
-              new URL(import.meta.url.endsWith('.ts') ? '../' : '../../', import.meta.url),
-            ),
-          ],
-          readonly: [
-            path.join(this.store.projectPath(project.id), 'knowledge'),
-            path.join(this.store.projectPath(project.id), 'uploads', id),
-            ...(project.toolsEnabled
-              ? (this.skills?.context(project.id) || []).map((s) => s.baseDir)
-              : []),
-            ...(pythonPath ? [path.dirname(path.dirname(pythonPath))] : []),
-          ],
-          pythonPath,
-        },
+        sandbox,
         agentDir: path.join(this.store.root, 'agent', id),
         sessionFile: this.store.sessionFile(id),
         ephemeralEntries: conversation.incognito

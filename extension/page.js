@@ -84,7 +84,11 @@ export function pageCommand(kind, payload) {
       text: text.slice(0, 30000),
       elements: controls.slice(0, 250).map((e) => ({
         ref: ref(e),
-        role: e.getAttribute('role') || e.tagName.toLowerCase(),
+        role: e.matches('input[type=file]')
+          ? 'file'
+          : e.matches('a[download]')
+            ? 'download'
+            : e.getAttribute('role') || e.tagName.toLowerCase(),
         label: secret(e) ? '[Protected field: complete manually]' : label(e),
         ...(e.tagName === 'SELECT' && !secret(e)
           ? {
@@ -108,8 +112,27 @@ export function pageCommand(kind, payload) {
   if (['fill', 'select'].includes(a.kind) && !e?.matches('input,textarea,select'))
     throw new Error('This custom input needs a human handoff.');
   if (a.kind === 'fill' && e?.matches('input[type=file],input[type=checkbox],input[type=radio]'))
-    throw new Error('Use click for selection controls; file uploads are unavailable.');
-  const form = e?.closest('form');
+    throw new Error('Use click for selection controls or upload for a file input.');
+  const form = e?.form || e?.closest('form');
+  const transfer = a.kind === 'download' || a.kind === 'upload';
+  let destination, filename;
+  if (a.kind === 'download') {
+    if (!e?.matches('a[href]'))
+      throw new Error(
+        'Use a direct download link. For custom exports ask the user to attach the file.',
+      );
+    const link = new URL(e.href);
+    if (link.origin !== location.origin || !/^https?:$/.test(link.protocol))
+      throw new Error('Use a direct link on this site or ask the user to attach the download.');
+    destination = link.href;
+    filename = (e.download || decodeURIComponent(link.pathname.split('/').pop())).trim();
+    if (!/^[^/\\\x00-\x1f]+\.(csv|pdf|docx|md|txt)$/i.test(filename))
+      throw new Error('Choose a named CSV, PDF, DOCX, TXT or Markdown link.');
+  }
+  if (a.kind === 'upload') {
+    if (!e?.matches('input[type=file]')) throw new Error('Choose a visible file input.');
+    destination = form?.action || location.href;
+  }
   const search =
     e?.matches('input[type=search]') ||
     !!e?.closest('[role=search]') ||
@@ -138,6 +161,8 @@ export function pageCommand(kind, payload) {
     type: e?.type,
     href: e?.getAttribute('href'),
     action: form?.action,
+    destination,
+    filename,
     row: e?.closest('tr')?.innerText?.slice(0, 1500),
     formText: form?.innerText?.slice(0, 2000),
   });
@@ -148,13 +173,58 @@ export function pageCommand(kind, payload) {
       title: document.title.slice(0, 500),
       label: e ? label(e) : 'Page',
       fingerprint,
-      review: !free,
-      reason: free
-        ? 'Navigation, search, or viewing action.'
-        : 'This control may save, submit, or change website data, including autosave.',
+      ...(destination ? { destination } : {}),
+      ...(filename ? { filename } : {}),
+      review: transfer || !free,
+      reason: transfer
+        ? filename
+          ? 'Import ' + filename + ' into this conversation.'
+          : 'Send file to website.'
+        : free
+          ? 'Navigation, search, or viewing action.'
+          : 'This control may save, submit, or change website data, including autosave.',
     };
   if (payload.fingerprint !== fingerprint)
     throw new Error('Page or user input changed after review. Inspect and prepare a new batch.');
+  if (a.kind === 'download')
+    return (async () => {
+      const response = await fetch(destination, {
+        credentials: 'same-origin',
+        redirect: 'error',
+        signal: AbortSignal.timeout(40000),
+      });
+      if (
+        !response.ok ||
+        !response.body ||
+        response.headers.get('content-type')?.includes('text/html')
+      )
+        throw new Error('No file received. Check your login.');
+      const reader = response.body.getReader();
+      let size = 0;
+      const pieces = [];
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 10 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error('Download exceeds 10 MiB.');
+        }
+        for (let i = 0; i < value.length; i += 8192)
+          pieces.push(String.fromCharCode(...value.subarray(i, i + 8192)));
+      }
+      return { ok: true, data: btoa(pieces.join('')) };
+    })();
+  if (a.kind === 'upload') {
+    const { data, name } = payload.upload;
+    const dt = new DataTransfer();
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    dt.items.add(new File([bytes], name));
+    e.files = dt.files;
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: true };
+  }
   if (a.kind === 'scroll')
     window.scrollBy({ top: a.direction === 'up' ? -650 : 650, behavior: 'instant' });
   else if (a.kind === 'click') e.click();

@@ -2,14 +2,38 @@ import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import type { BrowserState } from '../shared/browser.js';
 import './browser.css';
+type Device = { id: string; name: string; seen: number; expires: number };
+const preferences = {
+  otherScreen: 'Use the other monitor when available',
+  maximize: 'Maximize new task windows',
+  notify: 'Notify me in Chrome when Frame needs me',
+};
+const pref = (key: string) => localStorage.getItem('frame-browser-' + key) !== 'off';
+export async function browserTarget() {
+  const devices = (await api<Device[]>('/browser/devices')).filter((d) => d.expires > Date.now());
+  const chosen =
+    devices.find((d) => d.id === localStorage.getItem('frame-browser-device')) ??
+    (devices.length === 1 ? devices[0] : undefined);
+  if (chosen && Date.now() - chosen.seen >= 20_000)
+    throw new Error('Open your paired Chrome profile, then send the message again.');
+  if (!chosen) throw new Error('Choose a paired Chrome device in Settings → Frame for Browser.');
+  return {
+    browserDevice: chosen.id,
+    placement: {
+      otherScreen: pref('otherScreen'),
+      maximize: pref('maximize'),
+      notify: pref('notify'),
+      screenX: window.screenX + window.outerWidth / 2,
+      screenY: window.screenY + window.outerHeight / 2,
+    },
+  };
+}
 export function BrowserControls({
   chatId,
   running = false,
-  attach,
 }: {
   chatId: string;
   running?: boolean;
-  attach?: () => Promise<unknown>;
 }) {
   const [state, setState] = useState<BrowserState>();
   const [error, setError] = useState('');
@@ -51,8 +75,7 @@ export function BrowserControls({
       setBusy(false);
     }
   };
-  if (!state?.device && (!attach || !state?.enabled))
-    return error ? <p role="alert">{error}</p> : null;
+  if (!state?.device || !state.enabled) return error ? <p role="alert">{error}</p> : null;
   if (!state) return null;
   const review = state.review;
   return (
@@ -66,24 +89,29 @@ export function BrowserControls({
             </span>
           </>
         )}
-        {attach && (
-          <button disabled={busy || running} onClick={() => void act(attach)}>
-            Attach current tab
+        {running && !review && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(() => api(`/conversations/${chatId}/browser/takeover`, 'POST', {}))
+            }
+          >
+            Take control
           </button>
         )}
-        {state.device && (
+        {!running && state.device && (
           <button
             disabled={busy}
             onClick={() => void act(() => api(`/conversations/${chatId}/browser`, 'DELETE'))}
           >
-            Disconnect tabs
+            Release tabs
           </button>
         )}
       </div>
       {!!state.tabs.length && (
         <details>
           <summary>
-            {state.tabs.length} attached {state.tabs.length === 1 ? 'tab' : 'tabs'}
+            {state.tabs.length} task {state.tabs.length === 1 ? 'tab' : 'tabs'}
           </summary>
           <ul>
             {state.tabs.map((t) => (
@@ -115,6 +143,12 @@ export function BrowserControls({
                       {p.action.kind} · {p.label}
                     </strong>
                     <small>{p.url}</small>
+                    {p.destination && (
+                      <small>
+                        {p.action.kind === 'upload' ? 'Destination' : 'Download link'} ·{' '}
+                        {p.destination}
+                      </small>
+                    )}
                     {p.action.value !== undefined && <pre>{p.action.value}</pre>}
                     {p.action.key && <span>Key: {p.action.key}</span>}
                     <small>{p.reason}</small>
@@ -136,20 +170,28 @@ export function BrowserControls({
                 )
               }
             >
-              {review.handoff ? 'Continue' : 'Approve listed actions'}
+              {review.handoff
+                ? 'Continue'
+                : review.actions[0]?.action.kind === 'download'
+                  ? 'Import file'
+                  : review.actions[0]?.action.kind === 'upload'
+                    ? 'Approve upload'
+                    : 'Approve listed actions'}
             </button>
             <button
               disabled={busy}
               onClick={() =>
                 void act(() =>
-                  api(`/conversations/${chatId}/browser/reviews/${review.id}`, 'POST', {
-                    runId: review.runId,
-                    approve: false,
-                  }),
+                  review.takeover
+                    ? api(`/conversations/${chatId}/stop`, 'POST', { runId: review.runId })
+                    : api(`/conversations/${chatId}/browser/reviews/${review.id}`, 'POST', {
+                        runId: review.runId,
+                        approve: false,
+                      }),
                 )
               }
             >
-              Cancel
+              {review.takeover ? 'Stop task' : 'Cancel'}
             </button>
           </div>
         </section>
@@ -164,7 +206,7 @@ export function BrowserControls({
 }
 export function BrowserSettings({ admin = false }: { admin?: boolean }) {
   const [config, setConfig] = useState<{ enabled: boolean; https: boolean; origin: string }>();
-  const [devices, setDevices] = useState<{ id: string; name: string; seen: number }[]>([]);
+  const [devices, setDevices] = useState<Device[]>([]);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -192,8 +234,8 @@ export function BrowserSettings({ admin = false }: { admin?: boolean }) {
     <section className="browser-settings">
       <h2>Frame for Browser</h2>
       <p>
-        Use Frame in Chrome on Windows. Connect your own browser and attach only the tabs you want
-        Frame to use.
+        Use your existing Chrome sign-ins in a separate window for each chat. Review actions and
+        file transfers here in Frame.
       </p>
       {admin && config && (
         <label className="checkbox">
@@ -227,10 +269,26 @@ export function BrowserSettings({ admin = false }: { admin?: boolean }) {
               and a pairing code below.
             </li>
             <li>
-              Enable Browser under your project’s Plugins. Select a conversation in the extension,
-              then attach the website tab.
+              Make Browser available in Project settings → Plugins. Turn it on in the chat’s + menu
+              and ask Frame to open a website.
             </li>
           </ol>
+          {!admin && (
+            <>
+              {Object.entries(preferences).map(([key, title]) => (
+                <label key={key} className="checkbox">
+                  <input
+                    type="checkbox"
+                    defaultChecked={pref(key)}
+                    onChange={(e) =>
+                      localStorage.setItem('frame-browser-' + key, e.target.checked ? 'on' : 'off')
+                    }
+                  />{' '}
+                  {title}
+                </label>
+              ))}
+            </>
+          )}
           <button
             disabled={busy}
             onClick={() =>
@@ -259,7 +317,23 @@ export function BrowserSettings({ admin = false }: { admin?: boolean }) {
           <ul>
             {devices.map((d) => (
               <li key={d.id}>
-                {d.name}{' '}
+                <label className="checkbox">
+                  <input
+                    type="radio"
+                    name="browserDevice"
+                    disabled={d.expires <= Date.now()}
+                    defaultChecked={
+                      devices.length === 1 || localStorage.getItem('frame-browser-device') === d.id
+                    }
+                    onChange={() => localStorage.setItem('frame-browser-device', d.id)}
+                  />{' '}
+                  {d.name} ·{' '}
+                  {d.expires <= Date.now()
+                    ? 'Expired'
+                    : Date.now() - d.seen < 20000
+                      ? 'Connected'
+                      : 'Offline'}
+                </label>
                 <button
                   disabled={busy}
                   onClick={() =>

@@ -1,3 +1,4 @@
+import { placementSchema } from '../shared/browser.js';
 import { checkThinking, levelValue, thinkingSchema } from './thinking.js';
 import { McpService } from './mcp/service.js';
 import { mcpApi } from './mcp/api.js';
@@ -495,6 +496,7 @@ export async function createApp(options: {
         title: z.string().trim().min(1).max(160).optional(),
         pinned: z.boolean().optional(),
         archived: z.boolean().optional(),
+        browserEnabled: z.boolean().nullish(),
         mcpServers: selection,
         thinkingLevel: levelValue.nullish(),
       })
@@ -517,6 +519,11 @@ export async function createApp(options: {
       throw Object.assign(new Error('Wait for this response to finish before changing MCP.'), {
         statusCode: 409,
       });
+    if (patch.browserEnabled !== undefined) {
+      if (runner.active.has(id))
+        throw Object.assign(new Error('Wait for this task to finish.'), { statusCode: 409 });
+      if (!(patch.browserEnabled ?? browser.defaultOn(chat.projectId))) browser.detach(id);
+    }
     checkSelection(chat.projectId, patch.mcpServers);
     return store.updateConversation(id, patch);
   });
@@ -525,11 +532,13 @@ export async function createApp(options: {
       projectId,
       incognito: temporary,
       mcpServers,
+      browserEnabled,
       thinkingLevel,
     } = z
       .object({
         projectId: uuid,
         incognito: z.boolean().default(false),
+        browserEnabled: z.boolean().nullish(),
         mcpServers: selection,
         thinkingLevel: levelValue.optional(),
       })
@@ -541,8 +550,9 @@ export async function createApp(options: {
     if (thinkingLevel) checkThinking(store.projectSettings(projectId).thinking, thinkingLevel);
     const chat = store.createConversation(projectId, temporary);
     if (temporary) incognito.touch(chat.id);
-    if (thinkingLevel || (!temporary && mcpServers))
+    if (thinkingLevel || (!temporary && (mcpServers || browserEnabled != null)))
       return store.updateConversation(chat.id, {
+        browserEnabled: temporary ? null : browserEnabled,
         mcpServers: temporary ? null : mcpServers,
         thinkingLevel,
       });
@@ -574,9 +584,11 @@ export async function createApp(options: {
     { bodyLimit: 12 * 1024 * 1024 },
     async (request, reply) => {
       const id = conversationId(request.params.id);
-      const { requestId, text, documentIds, images } = z
+      const { requestId, text, documentIds, images, browserDevice, placement } = z
         .object({
           requestId: uuid,
+          browserDevice: uuid.optional(),
+          placement: placementSchema.optional(),
           text: z.string().trim().max(32000),
           images: imagesSchema,
           documentIds: z.array(uuid).max(5).default([]),
@@ -609,6 +621,23 @@ export async function createApp(options: {
           catalog,
           store.projectSettings(project.id).contextWindow,
         );
+        const chat = store.conversation(id)!;
+        if (!runner.active.has(id) && !chat.incognito) {
+          const enabled =
+            browser.projectEnabled(project.id) &&
+            (chat.browserEnabled ?? browser.defaultOn(project.id));
+          if (enabled) {
+            if (!browserDevice || !placement)
+              throw Object.assign(new Error('Choose a paired Chrome device or turn Browser off.'), {
+                statusCode: 409,
+              });
+            browser.startChat(request.user.id, id, browserDevice, placement);
+          } else if (browserDevice)
+            throw Object.assign(new Error('Browser settings changed. Refresh this chat.'), {
+              statusCode: 409,
+            });
+          else if (browser.state(id).device) browser.detach(id);
+        }
         const started = runner.start(
           id,
           requestId,

@@ -12,8 +12,19 @@ export const browserUrl = z
   }, 'Use an HTTP(S) website address without credentials.');
 export const browserActionSchema = z
   .object({
-    kind: z.enum(['navigate', 'click', 'fill', 'select', 'press', 'scroll']),
+    kind: z.enum([
+      'navigate',
+      'click',
+      'fill',
+      'select',
+      'press',
+      'scroll',
+      'download',
+      'upload',
+      'activate',
+    ]),
     tab: z.string().min(1).max(80).optional(),
+    fileId: z.string().min(1).max(300).optional(),
     ref: z.string().min(1).max(100).optional(),
     url: browserUrl.optional(),
     value: z.string().max(8000).optional(),
@@ -27,8 +38,10 @@ export const browserActionSchema = z
         code: 'custom',
         message: 'Provide a website URL for navigation, or an attached tab ID.',
       });
-    if (['click', 'fill', 'select', 'press'].includes(a.kind) && !a.ref)
+    if (['click', 'fill', 'select', 'press', 'upload', 'download'].includes(a.kind) && !a.ref)
       c.addIssue({ code: 'custom', message: 'Use a current page element ref.' });
+    if ((a.kind === 'upload') !== !!a.fileId)
+      c.addIssue({ code: 'custom', message: 'Only uploads require a file ID.' });
     if (['fill', 'select'].includes(a.kind) && a.value === undefined)
       c.addIssue({ code: 'custom', message: 'Provide the field value.' });
   });
@@ -51,6 +64,8 @@ export const preparedActionSchema = z
     label: z.string().max(500),
     fingerprint: z.string().min(1).max(16000),
     review: z.boolean(),
+    filename: z.string().min(1).max(255).optional(),
+    destination: browserUrl.optional(),
     reason: z.string().max(500),
   })
   .strict();
@@ -62,6 +77,7 @@ export interface BrowserReview {
   actions: PreparedBrowserAction[];
   expiresAt: number;
   handoff?: boolean;
+  takeover?: boolean;
 }
 export interface BrowserState {
   enabled: boolean;
@@ -78,3 +94,12 @@ export interface BrowserCommand {
   payload: unknown;
   expiresAt: number;
 }
+
+export const placementSchema = z.object({
+  otherScreen: z.boolean(),
+  maximize: z.boolean(),
+  notify: z.boolean(),
+  screenX: z.number().finite(),
+  screenY: z.number().finite(),
+});
+export type Placement = z.infer<typeof placementSchema>;
