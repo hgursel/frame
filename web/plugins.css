@@ -147,3 +147,42 @@
     right: 12px;
   }
 }
+
+.project-mcp table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 16px 0 10px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.project-mcp th,
+.project-mcp td {
+  text-align: center;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.project-mcp thead th {
+  font-size: 13px;
+  color: var(--subtle);
+}
+.project-mcp th:first-child {
+  text-align: left;
+  width: 46%;
+}
+.project-mcp tbody th {
+  font-weight: 500;
+}
+.project-mcp input[type='checkbox'] {
+  height: 18px;
+  width: 18px;
+  margin: 0;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.project-mcp input:disabled {
+  cursor: default;
+  opacity: 0.55;
+}

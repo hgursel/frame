@@ -6,7 +6,13 @@ import { z } from 'zod';
 import type { Store } from '../store.js';
 import type { RunDeadline } from '../run-deadline.js';
 import type { Questions } from '../questions.js';
-import type { McpRunTool, McpServer, McpTool } from '../../shared/mcp.js';
+import {
+  activeMcpServers,
+  type ProjectMcpServer,
+  type McpRunTool,
+  type McpServer,
+  type McpTool,
+} from '../../shared/mcp.js';
 import { connect, discover } from './client.js';
 
 const unavailable = () =>
@@ -55,6 +61,13 @@ export class McpService {
     store.db
       .exec(`CREATE TABLE IF NOT EXISTS mcp_servers(id TEXT PRIMARY KEY, config TEXT NOT NULL, tools TEXT NOT NULL DEFAULT '[]');
     CREATE TABLE IF NOT EXISTS project_mcp(projectId TEXT REFERENCES projects(id) ON DELETE CASCADE,serverId TEXT REFERENCES mcp_servers(id) ON DELETE CASCADE,PRIMARY KEY(projectId,serverId));`);
+    // Existing project selections were active in all chats without an override.
+    if (
+      !store.db
+        .prepare("SELECT 1 FROM pragma_table_info('project_mcp') WHERE name='defaultEnabled'")
+        .get()
+    )
+      store.db.exec('ALTER TABLE project_mcp ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 1');
     store.db.prepare('INSERT OR IGNORE INTO mcp_servers(id,config) VALUES (?,?)').run(
       'microsoft-learn',
       JSON.stringify({
@@ -113,32 +126,48 @@ export class McpService {
       ...this.skillDirs(),
     ];
   }
-  project(id: string) {
-    const selected = new Set(
+  project(id: string): ProjectMcpServer[] {
+    const selected = new Map(
       this.store.db
-        .prepare('SELECT serverId FROM project_mcp WHERE projectId=?')
+        .prepare('SELECT serverId,defaultEnabled FROM project_mcp WHERE projectId=?')
         .all(id)
-        .map((r) => r.serverId),
+        .map((r) => [String(r.serverId), !!r.defaultEnabled]),
     );
     return this.list()
       .filter((s) => s.enabled)
-      .map((s) => ({ id: s.id, name: s.name, enabled: selected.has(s.id) }));
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        enabled: selected.has(s.id),
+        defaultEnabled: selected.get(s.id) ?? false,
+      }));
   }
-  select(projectId: string, id: string, enabled: boolean) {
+  select(projectId: string, id: string, enabled: boolean, defaultEnabled?: boolean) {
     if (enabled && !this.get(id).enabled) throw unavailable();
-    if (enabled)
-      this.store.db.prepare('INSERT OR IGNORE INTO project_mcp VALUES (?,?)').run(projectId, id);
-    else
+    if (!enabled) {
       this.store.db
         .prepare('DELETE FROM project_mcp WHERE projectId=? AND serverId=?')
         .run(projectId, id);
+    } else if (defaultEnabled === undefined) {
+      // Older clients only send availability. Preserve an existing chat default.
+      this.store.db
+        .prepare('INSERT OR IGNORE INTO project_mcp(projectId,serverId) VALUES (?,?)')
+        .run(projectId, id);
+    } else {
+      this.store.db
+        .prepare(
+          `INSERT INTO project_mcp(projectId,serverId,defaultEnabled) VALUES (?,?,?)
+           ON CONFLICT(projectId,serverId) DO UPDATE SET defaultEnabled=excluded.defaultEnabled`,
+        )
+        .run(projectId, id, Number(defaultEnabled));
+    }
   }
-  context(projectId: string, scheduled: boolean): McpRunTool[] {
-    const selected = new Set(
-      this.project(projectId)
-        .filter((s) => s.enabled)
-        .map((s) => s.id),
-    );
+  context(projectId: string, scheduled: boolean, selection?: string[] | null): McpRunTool[] {
+    const servers = this.project(projectId);
+    const active = scheduled
+      ? servers.filter((s) => s.enabled)
+      : activeMcpServers(servers, selection);
+    const selected = new Set(active.map((s) => s.id));
     return this.list()
       .filter((s) => selected.has(s.id))
       .flatMap((s) =>
@@ -226,11 +255,9 @@ export class McpRun {
     readonly projectId: string,
     readonly scheduled: boolean,
     readonly signal: AbortSignal,
-    servers?: string[] | null,
+    private readonly servers?: string[] | null,
   ) {
-    this.tools = service
-      .context(projectId, scheduled)
-      .filter((t) => scheduled || !servers || servers.includes(t.serverId));
+    this.tools = service.context(projectId, scheduled, servers);
     signal.addEventListener('abort', () => void this.close(), { once: true });
   }
   async close() {
@@ -253,7 +280,7 @@ export class McpRun {
     const verify = () => {
       this.signal.throwIfAborted();
       const current = this.service
-        .context(this.projectId, this.scheduled)
+        .context(this.projectId, this.scheduled, this.servers)
         .find((t) => t.alias === alias);
       if (!current || current.fingerprint !== offered.fingerprint || current.mode !== offered.mode)
         throw unavailable();

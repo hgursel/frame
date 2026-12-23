@@ -58,6 +58,7 @@ import {
 
 const uuid = z.string().uuid();
 const projectSchema = z.object({
+  defaultThinkingLevel: levelValue.nullish(),
   name: z.string().trim().min(1).max(80),
   instructions: z.string().max(16000).default(''),
   toolsEnabled: z
@@ -444,15 +445,19 @@ export async function createApp(options: {
     },
   );
   app.get('/api/projects', async (request) => store.projectsForUser(request.user.id));
-  app.post('/api/projects', async (request) =>
-    store.createProject(projectSchema.parse(request.body), request.user.id),
-  );
+  app.post('/api/projects', async (request) => {
+    const input = projectSchema.parse(request.body);
+    checkThinking(store.userSettings(request.user.id).thinking, input.defaultThinkingLevel);
+    return store.createProject(input, request.user.id);
+  });
   app.put<{ Params: { id: string } }>('/api/projects/:id', async (request, reply) => {
     const id = uuid.parse(request.params.id);
     if (!store.project(id)) return reply.code(404).send({ error: 'Project not found' });
     if (runner.projectBusy(id))
       return reply.code(409).send({ error: 'Stop this project’s task first' });
-    return store.updateProject(id, projectSchema.parse(request.body));
+    const input = projectSchema.parse(request.body);
+    checkThinking(store.projectSettings(id).thinking, input.defaultThinkingLevel);
+    return store.updateProject(id, input);
   });
   app.delete<{ Params: { id: string } }>('/api/projects/:id', (request, reply) => {
     const id = uuid.parse(request.params.id);

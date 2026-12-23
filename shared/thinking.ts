@@ -12,10 +12,15 @@ export interface ThinkingSettings {
 }
 
 // Saved chats may outlive a connection assignment or a level on that connection.
-export function selectedLevel(config?: ThinkingSettings, choice?: string | null) {
+export function selectedLevel(
+  config?: ThinkingSettings,
+  choice?: string | null,
+  projectDefault?: string | null,
+) {
   if (!config?.enabled) return;
   return (
     config.levels.find((l) => l.enabled && l.value === choice) ??
+    config.levels.find((l) => l.enabled && l.value === projectDefault) ??
     config.levels.find((l) => l.enabled && l.isDefault)
   );
 }

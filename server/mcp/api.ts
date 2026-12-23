@@ -24,11 +24,17 @@ export function mcpApi(app: FastifyInstance, mcp: McpService) {
   });
   app.get<{ Params: { id: string } }>('/api/projects/:id/mcp', (req) => mcp.project(req.params.id));
   app.put<{ Params: { id: string; server: string } }>('/api/projects/:id/mcp/:server', (req) => {
-    mcp.select(
-      req.params.id,
-      req.params.server,
-      z.object({ enabled: z.boolean() }).parse(req.body).enabled,
-    );
+    const { enabled, defaultEnabled } = z
+      .object({
+        enabled: z.boolean(),
+        defaultEnabled: z.boolean().optional(),
+      })
+      .refine(
+        (v) => v.enabled || !v.defaultEnabled,
+        'Make this server available before turning it on by default.',
+      )
+      .parse(req.body);
+    mcp.select(req.params.id, req.params.server, enabled, defaultEnabled);
     return { ok: true };
   });
 }

@@ -1,10 +1,15 @@
 import { Icon } from './Icon.js';
 import React, { useEffect, useState } from 'react';
-import type { McpServer, McpMode } from '../shared/mcp.js';
+import {
+  activeMcpServers,
+  type ProjectMcpServer,
+  type McpServer,
+  type McpMode,
+} from '../shared/mcp.js';
 import { api } from './api.js';
 
 export function ProjectMcp({ projectId }: { projectId: string }) {
-  const [servers, setServers] = useState<{ id: string; name: string; enabled: boolean }[]>([]);
+  const [servers, setServers] = useState<ProjectMcpServer[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -23,34 +28,73 @@ export function ProjectMcp({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
   if (!servers.length && !error) return null;
+  async function save(server: ProjectMcpServer, enabled: boolean, defaultEnabled: boolean) {
+    setSaving(true);
+    const updated = { ...server, enabled, defaultEnabled };
+    const replace = (value: ProjectMcpServer) =>
+      setServers((rows) => rows.map((row) => (row.id === server.id ? value : row)));
+    replace(updated);
+    try {
+      await api(`/projects/${projectId}/mcp/${server.id}`, 'PUT', { enabled, defaultEnabled });
+      setError('');
+    } catch (e) {
+      replace(server);
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
-    <section>
-      <h3>MCP servers</h3>
-      {servers.map((s) => (
-        <label className="check" key={s.id}>
-          <input
-            type="checkbox"
-            checked={s.enabled}
-            disabled={saving}
-            onChange={async (e) => {
-              const enabled = e.target.checked;
-              setSaving(true);
-              setServers((v) => v.map((row) => (row.id === s.id ? { ...row, enabled } : row)));
-              try {
-                await api(`/projects/${projectId}/mcp/${s.id}`, 'PUT', { enabled });
-                setError('');
-              } catch (e) {
-                setServers((v) => v.map((row) => (row.id === s.id ? s : row)));
-                setError((e as Error).message);
-              } finally {
-                setSaving(false);
-              }
-            }}
-          />
-          {s.name}
-        </label>
-      ))}
-      {error && <p role="alert">{error}</p>}
+    <section className="plugin-card project-mcp">
+      <h2>MCP servers</h2>
+      <p className="muted">
+        Available servers appear in the chat menu. Only servers marked{' '}
+        <strong>On by default</strong> start enabled.
+      </p>
+      <table aria-label="Project MCP servers">
+        <thead>
+          <tr>
+            <th scope="col">Server</th>
+            <th scope="col">Available</th>
+            <th scope="col">On by default</th>
+          </tr>
+        </thead>
+        <tbody>
+          {servers.map((s) => (
+            <tr key={s.id}>
+              <th scope="row">{s.name}</th>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={s.name + ' available'}
+                  checked={s.enabled}
+                  disabled={saving}
+                  onChange={(e) => void save(s, e.target.checked, false)}
+                />
+              </td>
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label={s.name + ' on by default'}
+                  checked={s.defaultEnabled}
+                  disabled={saving || !s.enabled}
+                  onChange={(e) => void save(s, true, e.target.checked)}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <small aria-live="polite">
+        {saving
+          ? 'Saving…'
+          : 'Changes save automatically. Scheduled tasks can use approved lookups from all available servers.'}
+      </small>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
@@ -388,21 +432,20 @@ function ToolPermissions({
   );
 }
 
-export type ChatServer = { id: string; name: string; enabled: boolean };
 export function ChatMcp({
   servers,
   selection,
   disabled,
   change,
 }: {
-  servers: ChatServer[];
+  servers: ProjectMcpServer[];
   selection?: string[] | null;
   disabled: boolean;
   change: (ids: string[] | null) => void;
 }) {
   if (!servers.length) return null;
   const ids = servers.map((s) => s.id);
-  const active = ids.filter((id) => !selection || selection.includes(id));
+  const active = activeMcpServers(servers, selection).map((s) => s.id);
   return (
     <div className="chat-mcp">
       <label>
@@ -416,7 +459,11 @@ export function ChatMcp({
           aria-label="MCP for this chat"
           disabled={disabled}
           checked={active.length > 0}
-          onChange={(e) => change(e.target.checked ? null : [])}
+          onChange={(e) => {
+            if (!e.target.checked) return change([]);
+            const defaults = activeMcpServers(servers).map((s) => s.id);
+            change(defaults.length ? defaults : ids);
+          }}
         />
       </label>
       <details>
@@ -431,7 +478,7 @@ export function ChatMcp({
                 const next = e.target.checked
                   ? [...active, s.id]
                   : active.filter((id) => id !== s.id);
-                change(next.length === ids.length ? null : next);
+                change(next);
               }}
             />
             {s.name}

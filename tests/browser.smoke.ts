@@ -168,6 +168,9 @@ try {
   );
   await page.getByRole('button', { name: 'Create project', exact: true }).click();
   await page.getByLabel('Project name', { exact: true }).fill('Infrastructure');
+  const projectLevel = page.getByRole('combobox', { name: 'Default thinking level' });
+  await expect(projectLevel).toHaveValue('');
+  await projectLevel.selectOption('high');
   await page
     .getByLabel('Project instructions', { exact: true })
     .fill('Help plan reliable infrastructure.');
@@ -211,7 +214,7 @@ try {
   await expect(page.locator('.workspace-logo')).toBeVisible();
   await expect(page.locator('.composer-metrics .context-control')).toBeVisible();
   const levelButton = page.getByRole('button', { name: /^Thinking level,/ });
-  await expect(levelButton).toHaveText('Medium');
+  await expect(levelButton).toHaveText('High');
   await expect(page.locator('.composer')).not.toContainText('local-test-model');
   await page.getByRole('textbox', { name: 'Message Frame' }).fill('Review our migration plan.');
   if (process.env.FRAME_SCREENSHOT)
@@ -381,6 +384,18 @@ try {
   await page.getByRole('status').filter({ hasText: 'Settings saved' }).waitFor();
   await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Document tools', exact: true })).toBeVisible();
+  const setProjectLevel = async (value: string) => {
+    await page.getByLabel('Project menu: Infrastructure', { exact: true }).click();
+    await page.getByRole('button', { name: 'Project settings', exact: true }).click();
+    await projectLevel.selectOption(value);
+    await page.getByRole('button', { name: 'Save project', exact: true }).click();
+    await expect(page.getByText('Project saved.', { exact: true })).toBeVisible();
+  };
+  await setProjectLevel('low');
+  if (process.env.FRAME_SCREENSHOT)
+    await page.screenshot({
+      path: process.env.FRAME_SCREENSHOT.replace('.png', '-project-thinking.png'),
+    });
   // Reopen a native session beyond both former display limits, without compaction.
   const longChat = store.createConversation(
     store.projects().find((p: any) => p.name === 'Infrastructure')!.id,
@@ -422,7 +437,8 @@ try {
   await page.locator('.activity > summary').click();
   await expect(page.getByLabel('Model thinking')).toContainText('Comparing the migration steps.');
   await expect(page.getByLabel('Model thinking')).toBeVisible();
-  assert.deepEqual(efforts, ['medium']);
+  assert.deepEqual(efforts, ['high']);
+  await expect(levelButton).toHaveText('Low');
   await levelButton.click();
   const slider = page.getByRole('slider', { name: 'Thinking level' });
   await slider.press('End');
@@ -494,6 +510,7 @@ try {
       fullPage: true,
     });
   assert.deepEqual(efforts.slice(1), ['max', 'max', 'max']);
+  await setProjectLevel('');
   assert.equal(followupRequests, 3, 'One follow-up plus two continuations after tools');
   // Simulate an unavailable live stream. HTTP reconciliation must still update and stop.
   await page.route('**/api/conversations/*/events', (route) => route.abort());
@@ -551,6 +568,8 @@ try {
     await page.screenshot({
       path: process.env.FRAME_SCREENSHOT.replace('.png', '-thinking-mobile.png'),
     });
+  await page.getByRole('button', { name: 'Use project setting (Medium)' }).click();
+  await expect(levelButton).toHaveText('Medium');
   await page.getByLabel('Context usage', { exact: true }).click();
   await expect(slider).toHaveCount(0);
   await expect(page.getByText('Conversation context', { exact: true })).toBeVisible();
