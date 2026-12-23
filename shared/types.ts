@@ -24,6 +24,7 @@ export interface PublicSettings extends ModelSettings {
   hasApiKey: boolean;
 }
 export interface Project {
+  defaultThinkingLevel?: string | null;
   ownerId?: string | null;
   id: string;
   name: string;
@@ -34,7 +35,7 @@ export interface Conversation {
   thinkingLevel?: string | null;
   pinned?: boolean;
   archived?: boolean;
-  /** Null inherits all project-enabled MCP servers. An empty list disables MCP. */
+  /** Null inherits the project’s default MCP selection. An empty list disables MCP. */
   mcpServers?: string[] | null;
   scheduled?: boolean;
   id: string;

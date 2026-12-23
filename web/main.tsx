@@ -4,7 +4,9 @@ import { NewChatLogo, LogoPicker } from './WorkspaceBrand.js';
 import { WorkflowPicker } from './Workflows.js';
 import { Icon } from './Icon.js';
 import { SidebarResize, RenameChat, useComposerHeight, editPictures } from './ChatLayout.js';
-import { McpSettings, ProjectMcp, ChatMcp, type ChatServer } from './Mcp.js';
+import { McpSettings, ProjectMcp, ChatMcp } from './Mcp.js';
+import { activeMcpServers, type ProjectMcpServer } from '../shared/mcp.js';
+import { selectedLevel, type ThinkingSettings } from '../shared/thinking.js';
 import { BrowserControls } from './Browser.js';
 import { UserSettings, useAppearance } from './UserSettings.js';
 import { ScheduledPanel, ScheduleCards, ScheduledSettings } from './Scheduled.js';
@@ -351,7 +353,7 @@ function Workspace() {
     setDraft,
     isIncognito ? 'Skills are unavailable in incognito chats.' : undefined,
   );
-  const [servers, setServers] = useState<ChatServer[]>([]);
+  const [servers, setServers] = useState<ProjectMcpServer[]>([]);
   const [newSelection, setNewSelection] = useState<string[] | null>(null);
   const [savingControls, setSavingControls] = useState(false);
   const [draftLevel, setDraftLevel] = useState<string>();
@@ -383,9 +385,13 @@ function Workspace() {
     let live = true;
     setServers([]);
     if (projectId && page === 'chat' && !isIncognito && settings?.supportsTools !== false) {
-      void api<ChatServer[]>(`/projects/${projectId}/mcp`)
+      void api<ProjectMcpServer[]>(`/projects/${projectId}/mcp`)
         .then((rows) => {
-          if (live) setServers(rows.filter((s) => s.enabled));
+          if (!live) return;
+          const available = rows.filter((s) => s.enabled);
+          setServers(available);
+          // Project settings can revoke a server while a new chat is still a draft.
+          setNewSelection((ids) => ids?.filter((id) => available.some((s) => s.id === id)) ?? null);
         })
         .catch((e) => {
           if (live) setError(e.message);
@@ -402,7 +408,7 @@ function Workspace() {
   async function changeControls(patch: Pick<Conversation, 'mcpServers' | 'thinkingLevel'>) {
     if (!chatId) {
       if (patch.mcpServers !== undefined) setNewSelection(patch.mcpServers);
-      if (patch.thinkingLevel) setDraftLevel(patch.thinkingLevel);
+      if (patch.thinkingLevel !== undefined) setDraftLevel(patch.thinkingLevel ?? undefined);
       return;
     }
     setSavingControls(true);
@@ -615,7 +621,11 @@ function Workspace() {
       setPending(undefined);
     }
   }, [chatId, incognitoId]);
-  const newChat = async (temporary = false, thinkingLevel?: string) => {
+  const newChat = async (
+    temporary = false,
+    thinkingLevel?: string,
+    mcpServers: string[] | null = null,
+  ) => {
     if (!projectId) {
       setPage('project');
       return;
@@ -625,7 +635,7 @@ function Workspace() {
       projectId,
       incognito: temporary,
       thinkingLevel,
-      mcpServers: temporary ? null : newSelection,
+      mcpServers: temporary ? null : mcpServers,
     });
     if (!temporary) setChats((prev) => [chat, ...prev]);
     if (currentProject.current !== projectId || currentChat.current !== selectedChat) {
@@ -655,7 +665,7 @@ function Workspace() {
     setSending(true);
     setError('');
     try {
-      const id = pending?.chatId || chatId || (await newChat(false, draftLevel));
+      const id = pending?.chatId || chatId || (await newChat(false, draftLevel, newSelection));
       if (!id) return;
       const request = pending || {
         id: requestId(),
@@ -794,6 +804,7 @@ function Workspace() {
             currentChat.current = '';
             setChatId('');
             setDraftLevel(undefined);
+            setNewSelection(null);
             setPage('chat');
             setDraft('');
             setAttached([]);
@@ -1142,6 +1153,7 @@ function Workspace() {
           <ProjectForm
             key={project?.id || 'new'}
             project={project}
+            thinking={settings?.thinking}
             onSaved={async (p) => {
               await refresh();
               if (!project) {
@@ -1443,7 +1455,7 @@ function Workspace() {
                         )
                       }
                       onUploadFiles={async (files) => {
-                        const id = chatId || (await newChat(false, draftLevel));
+                        const id = chatId || (await newChat(false, draftLevel, newSelection));
                         if (!id) throw new Error('Choose a project first.');
                         try {
                           for (const file of files) {
@@ -1502,6 +1514,7 @@ function Workspace() {
                       <ThinkingSlider
                         key={projectId + ':' + chatId}
                         config={settings.thinking}
+                        projectDefault={project?.defaultThinkingLevel}
                         choice={
                           isIncognito
                             ? incognitoLevel
@@ -1525,9 +1538,7 @@ function Workspace() {
                     {!isIncognito && !!servers.length && (
                       <span className="mcp-count" title="Change servers in the + menu">
                         <Icon name="plug" size={14} /> MCP ·{' '}
-                        {selection
-                          ? servers.filter((s) => selection.includes(s.id)).length || 'Off'
-                          : servers.length}
+                        {activeMcpServers(servers, selection).length || 'Off'}
                       </span>
                     )}
                     {snapshot.running ? (
@@ -2181,14 +2192,20 @@ function Settings({ onSaved, configured }: { onSaved: () => Promise<void>; confi
 }
 function ProjectForm({
   project,
+  thinking,
   onSaved,
 }: {
   project?: Project;
+  thinking?: ThinkingSettings;
   onSaved: (p: Project) => Promise<void>;
 }) {
   const user = useUser();
   const [name, setName] = useState(project?.name || '');
   const [instructions, setInstructions] = useState(project?.instructions || '');
+  const levels = thinking?.enabled ? thinking.levels.filter((l) => l.enabled) : [];
+  const [defaultLevel, setDefaultLevel] = useState(
+    levels.find((l) => l.value === project?.defaultThinkingLevel)?.value ?? '',
+  );
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -2259,7 +2276,11 @@ function ProjectForm({
                   const p = await api<Project>(
                     project ? `/projects/${project.id}` : '/projects',
                     project ? 'PUT' : 'POST',
-                    { name, instructions },
+                    {
+                      name,
+                      instructions,
+                      defaultThinkingLevel: levels.length ? defaultLevel || null : undefined,
+                    },
                   );
                   await onSaved(p);
                   setNotice('Project saved.');
@@ -2279,6 +2300,30 @@ function ProjectForm({
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
+              {!!levels.length && (
+                <label className="project-thinking">
+                  Default thinking level
+                  <select
+                    aria-label="Default thinking level"
+                    value={defaultLevel}
+                    onChange={(e) => {
+                      setDefaultLevel(e.target.value);
+                      setNotice('');
+                    }}
+                  >
+                    <option value="">Use admin setting ({selectedLevel(thinking)?.label})</option>
+                    {levels.map((level) => (
+                      <option key={level.value} value={level.value}>
+                        {level.label}
+                      </option>
+                    ))}
+                  </select>
+                  <small>
+                    Applies to new and existing chats unless you choose a level in the chat.
+                    Scheduled tasks keep the admin setting.
+                  </small>
+                </label>
+              )}
               <label>
                 Project instructions
                 <textarea

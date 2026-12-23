@@ -98,6 +98,38 @@ try {
   await master.click();
   await expect(master).not.toBeChecked();
   await add.click();
+  await page.getByLabel('Project menu: Images', { exact: true }).click();
+  await page.getByRole('button', { name: 'Project settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  const available = page.getByRole('checkbox', { name: 'Microsoft Learn available' });
+  const byDefault = page.getByRole('checkbox', { name: 'Microsoft Learn on by default' });
+  await expect(available).toBeChecked();
+  await expect(byDefault).toBeChecked();
+  await available.uncheck();
+  await expect(available).toBeEnabled();
+  await expect(byDefault).toBeDisabled();
+  await available.check();
+  await expect(byDefault).toBeEnabled();
+  await expect(byDefault).not.toBeChecked();
+  await byDefault.check();
+  await expect(byDefault).toBeEnabled();
+  await byDefault.uncheck();
+  await expect(byDefault).toBeEnabled();
+  if (process.env.FRAME_SCREENSHOT)
+    await page
+      .locator('.project-mcp')
+      .screenshot({ path: process.env.FRAME_SCREENSHOT.replace('.png', '-project-mcp.png') });
+  await page.getByRole('button', { name: 'Back to chat' }).click();
+  await expect(page.locator('.mcp-count')).toContainText('Off');
+  await add.click();
+  await expect(master).not.toBeChecked();
+  await master.click();
+  await expect(master).toBeChecked();
+  await page.getByText('Servers for this chat').click();
+  await page.getByRole('button', { name: 'Use project defaults' }).click();
+  await expect(master).not.toBeChecked();
+  await page.getByText('Servers for this chat').click();
+  await add.click();
   const data = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 3000;
@@ -196,6 +228,7 @@ try {
   await page.getByText('Servers for this chat').click();
   await page.getByRole('checkbox', { name: 'Microsoft Learn' }).click();
   await expect(master).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Use project defaults' })).toBeVisible();
   await add.click();
   await page.getByLabel('Message Frame').fill('Follow up on the picture');
   await page.getByRole('button', { name: 'Send message' }).click();

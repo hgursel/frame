@@ -66,3 +66,39 @@ test('current connection resolves missing or disabled choices without translatin
     assert.equal(selectedLevel(thinking, choice)?.value, 'medium');
   assert.equal(selectedLevel(thinking, 'low')?.value, 'low');
 });
+
+test('project thinking inherits the assigned profile and can be cleared without editing chat choices', async () => {
+  const f = await appFixture('project-thinking');
+  try {
+    await f.signIn();
+    const create = (level: string) =>
+      f.auth('/projects', 'POST', { name: 'Analysis', defaultThinkingLevel: level });
+    assert.equal((await create('low')).statusCode, 409);
+    f.store.saveSettings({ ...f.store.settings(), thinking });
+    assert.equal((await create('max')).statusCode, 409);
+    const project = (await create('low')).json();
+    assert.equal(project.defaultThinkingLevel, 'low');
+    const chat = f.store.createConversation(project.id);
+    const update = (defaultThinkingLevel?: string | null) =>
+      f.auth('/projects/' + project.id, 'PUT', { name: project.name, defaultThinkingLevel });
+    assert.equal((await update()).json().defaultThinkingLevel, 'low');
+    assert.equal((await update('unknown')).statusCode, 409);
+    const resolved = () =>
+      selectedLevel(
+        thinking,
+        f.store.conversation(chat.id)?.thinkingLevel,
+        f.store.project(project.id)?.defaultThinkingLevel,
+      )?.value;
+    assert.equal(resolved(), 'low');
+    await update(null);
+    assert.equal(resolved(), 'medium');
+    f.store.updateConversation(chat.id, { thinkingLevel: 'medium' });
+    await update('low');
+    assert.equal(resolved(), 'medium');
+    assert.equal(selectedLevel(thinking, 'obsolete', 'low')?.value, 'low');
+    assert.equal(selectedLevel(thinking, 'obsolete', 'max')?.value, 'medium');
+    assert.equal((await update(null)).json().defaultThinkingLevel, null);
+  } finally {
+    await f.cleanup();
+  }
+});

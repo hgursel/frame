@@ -354,7 +354,11 @@ async function run(input: WorkerInput): Promise<WorkerCompletion> {
   session = created.session;
   // Pi's fixed effort enum cannot represent arbitrary server values or distinguish
   // omitting the field from sending an explicit off value. Preserve its other hooks.
-  const level = selectedLevel(settings.thinking, input.thinkingLevel);
+  const level = selectedLevel(
+    settings.thinking,
+    input.thinkingLevel,
+    input.scheduledRun ? undefined : project.defaultThinkingLevel,
+  );
   if (settings.thinking && level) {
     const { parameter } = settings.thinking;
     const previous = session.agent.onPayload;

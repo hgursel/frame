@@ -392,7 +392,7 @@ test('two owners route simultaneous chat turns, credentials and limits to their 
       let raw = '';
       for await (const part of req) raw += part;
       const body = JSON.parse(raw);
-      assert.equal(body.thinking_level, slot === 1 ? 'deep-analysis' : undefined);
+      assert.equal(body.thinking_level, slot === 1 ? 'quick' : undefined);
       assert.ok(!('reasoning_effort' in body));
       seen.push({ slot, model: body.model, auth: req.headers.authorization });
       finish.push(() =>
@@ -455,6 +455,10 @@ test('two owners route simultaneous chat turns, credentials and limits to their 
       const projectId = (await call('/projects')).json()[0].id;
       const c = (await call('/conversations', 'POST', { projectId })).json();
       if (call === bob.call) {
+        const updateProject = (level: string) =>
+          call('/projects/' + projectId, 'PUT', { name: 'Arena', defaultThinkingLevel: level });
+        assert.equal((await updateProject('max')).statusCode, 409);
+        assert.equal((await updateProject('quick')).json().defaultThinkingLevel, 'quick');
         assert.equal(
           (await call('/conversations/' + c.id, 'PATCH', { thinkingLevel: 'max' })).statusCode,
           409,

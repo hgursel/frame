@@ -44,8 +44,8 @@ export function ThinkingEditor({
       {config.enabled && (
         <>
           <small>
-            Choose the levels this connection supports, from lowest to highest. New conversations
-            and scheduled tasks start at the selected default.
+            Choose the supported levels from lowest to highest. Scheduled tasks and chats without a
+            project or chat preference use this default.
           </small>
           <label>
             API parameter
@@ -122,13 +122,15 @@ export function ThinkingEditor({
 export function ThinkingSlider({
   config,
   choice,
+  projectDefault,
   disabled,
   onSelect,
 }: {
   config: ThinkingSettings;
   choice?: string | null;
+  projectDefault?: string | null;
   disabled: boolean;
-  onSelect: (choice: string) => void;
+  onSelect: (choice: string | null) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -136,7 +138,7 @@ export function ThinkingSlider({
   const [preview, setPreview] = useState<number>();
   const dragging = useRef(false);
   const levels = config.levels.filter((l) => l.enabled);
-  const selected = selectedLevel(config, choice);
+  const selected = selectedLevel(config, choice, projectDefault);
   const current = preview === undefined ? selected : levels[preview];
   useEffect(() => {
     if (!open) return;
@@ -233,6 +235,19 @@ export function ThinkingSlider({
             <span>{levels[0].label}</span>
             <span>{levels.at(-1)!.label}</span>
           </div>
+          {choice && (
+            <button
+              type="button"
+              className="reset-thinking"
+              disabled={disabled}
+              onClick={() => {
+                setOpen(false);
+                onSelect(null);
+              }}
+            >
+              Use project setting ({selectedLevel(config, projectDefault)?.label})
+            </button>
+          )}
         </div>
       )}
     </div>

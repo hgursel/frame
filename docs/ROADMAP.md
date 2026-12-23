@@ -2,7 +2,7 @@
 
 ## Thinking levels (implemented)
 
-Each model profile can define a default and a set of slider positions for the web composer. Chat overrides are validated against the current profile. Tests use local OpenAI-compatible fixtures. Check the supported values on each deployed server and model.
+Project owners can choose a default thinking level from their assigned profile and configure MCP availability separately from the default selection. Chats inherit changes unless manually overridden. Scheduled runs keep the profile thinking default and approved lookups on available servers. Tests use local OpenAI-compatible fixtures. Check the supported values on each deployed server and model.
 
 ## SQL knowledge management and admin dashboard (implemented)
 

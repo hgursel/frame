@@ -205,6 +205,7 @@ test('missed schedules catch up once, hidden results persist, and overlapping ru
         ],
       },
     });
+    f.store.updateProject(f.project.id, { ...f.project, defaultThinkingLevel: 'max' });
     f.store.updateConversation(f.chat.id, { thinkingLevel: 'max' });
     const active = f.activate(f.task().id);
     const now = Date.parse('2030-06-20T12:00:00Z');

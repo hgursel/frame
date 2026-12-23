@@ -136,3 +136,16 @@
     padding-inline: 4px;
   }
 }
+.thinking-popover .reset-thinking {
+  display: block;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 6px 0 0;
+  margin: 8px auto 0;
+  overflow-wrap: anywhere;
+}
+.thinking-popover .reset-thinking:hover {
+  text-decoration: underline;
+}

@@ -6,7 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { appFixture, waitUntil } from './helpers.js';
-import { McpRun, formatMcpResult } from '../server/mcp/service.js';
+import { McpRun, McpService, formatMcpResult } from '../server/mcp/service.js';
 import { sandboxExec } from '../server/sandbox.js';
 
 function rpc(message: any, description: string) {
@@ -109,7 +109,25 @@ test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to
     assert.equal((await patch({ mcpServers: null })).json().mcpServers, null);
     assert.equal((await patch({ mcpServers: [] })).statusCode, 200);
     assert.deepEqual(s.context('another-project', false), []);
-    const run = new McpRun(s, project.id, false, controller.signal);
+    const serverUrl = '/projects/' + project.id + '/mcp/' + id;
+    const save = (enabled: boolean, defaultEnabled?: boolean) =>
+      f.auth(serverUrl, 'PUT', { enabled, defaultEnabled });
+    assert.equal((await save(false, true)).statusCode, 400);
+    assert.equal((await save(true, false)).statusCode, 200);
+    assert.equal((await save(true)).statusCode, 200);
+    assert.deepEqual((await f.auth('/projects/' + project.id + '/mcp')).json(), [
+      { id, name: 'Test', enabled: true, defaultEnabled: false },
+    ]);
+    assert.deepEqual(s.context(project.id, false), []);
+    assert.equal((await patch({ mcpServers: [id] })).statusCode, 200);
+    const run = new McpRun(
+      s,
+      project.id,
+      false,
+      controller.signal,
+      f.store.conversation(muted.id)?.mcpServers,
+    );
+    assert.equal((await patch({ mcpServers: null })).statusCode, 200);
     const unattended = new McpRun(s, project.id, true, controller.signal);
     const lookup = run.tools.find((t) => t.name === 'search')!,
       edit = run.tools.find((t) => t.name === 'edit')!;
@@ -219,6 +237,9 @@ test('HTTP MCP isolates projects, checks live schemas, and binds confirmation to
       await waitUntil(() => !f.runner.active.size);
       assert.equal(f.runner.snapshot(muted.id).messages.at(-1)?.text, 'No MCP tools.');
       const chat = f.store.createConversation(project.id);
+      assert.equal((await save(true, true)).statusCode, 200);
+      assert.equal(s.context(project.id, false).length, 2);
+      assert.deepEqual(s.context(project.id, false, []), []);
       assert.equal(
         (
           await f.auth('/conversations/' + chat.id + '/messages', 'POST', {
@@ -325,4 +346,41 @@ test('structured MCP results fit the model context without duplicated text or br
   );
   assert.equal(long.truncated, true);
   assert.match(long.excerpt, /aaaa/);
+});
+
+test('existing MCP selections migrate on, manual picks stay limited to available servers', async () => {
+  const f = await appFixture('project-mcp');
+  try {
+    await f.signIn();
+    const project = f.store.projects()[0]!;
+    const s = f.runner.mcp!;
+    const ids = ['One', 'Two'].map(
+      (name) => s.save({ name, kind: 'http', enabled: true, target: 'http://127.0.0.1:1' }).id,
+    );
+    for (const id of ids) {
+      s.select(project.id, id, true);
+      f.store.db
+        .prepare('UPDATE mcp_servers SET tools=? WHERE id=?')
+        .run(JSON.stringify([{ name: 'lookup', mode: 'lookup', fingerprint: 'mock' }]), id);
+    }
+    f.store.db.exec('ALTER TABLE project_mcp DROP COLUMN defaultEnabled');
+    const migrated = new McpService(f.store, () => []);
+    assert.deepEqual(
+      migrated.project(project.id).map((r) => r.defaultEnabled),
+      [true, true],
+    );
+    migrated.select(project.id, ids[1], true, false);
+    const selected = (choice?: string[] | null, scheduled = false) =>
+      migrated.context(project.id, scheduled, choice).map((t) => t.serverId);
+    assert.deepEqual(selected(null), [ids[0]]);
+    assert.deepEqual(selected([ids[1]]), [ids[1]]);
+    assert.deepEqual(selected([]), []);
+    assert.deepEqual(selected([], true), ids);
+    assert.deepEqual(selected(ids), ids);
+    migrated.select(project.id, ids[1], false);
+    assert.deepEqual(selected(ids), [ids[0]]);
+    assert.deepEqual(selected(null, true), [ids[0]]);
+  } finally {
+    await f.cleanup();
+  }
 });

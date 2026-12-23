@@ -129,6 +129,12 @@ export class Store {
         throw error;
       }
     }
+    if (
+      !this.db
+        .prepare("SELECT 1 FROM pragma_table_info('projects') WHERE name='defaultThinkingLevel'")
+        .get()
+    )
+      this.db.exec('ALTER TABLE projects ADD COLUMN defaultThinkingLevel TEXT');
     // Existing installations acquire ownerId above before the index can be built.
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS projects_owner_name ON projects(ownerId, name);
@@ -273,15 +279,27 @@ export class Store {
     ownerId ??= (
       this.db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY rowid LIMIT 1").get() as any
     )?.id;
-    const project = { id: randomUUID(), ...input, toolsEnabled: true, ownerId: ownerId ?? null };
+    const project = {
+      id: randomUUID(),
+      ...input,
+      defaultThinkingLevel: input.defaultThinkingLevel ?? null,
+      toolsEnabled: true,
+      ownerId: ownerId ?? null,
+    };
     mkdirSync(this.projectPath(project.id), { recursive: true, mode: 0o700 });
     this.db.exec('SAVEPOINT create_project');
     try {
       this.db
         .prepare(
-          'INSERT INTO projects(id,name,instructions,toolsEnabled,ownerId) VALUES (?, ?, ?, 1, ?)',
+          'INSERT INTO projects(id,name,instructions,toolsEnabled,ownerId,defaultThinkingLevel) VALUES (?, ?, ?, 1, ?, ?)',
         )
-        .run(project.id, project.name, project.instructions, ownerId ?? null);
+        .run(
+          project.id,
+          project.name,
+          project.instructions,
+          ownerId ?? null,
+          project.defaultThinkingLevel,
+        );
       // Missing legacy Excel settings still mean enabled; new projects explicitly opt out.
       this.db.prepare("INSERT INTO project_plugins VALUES (?, 'excel', 0)").run(project.id);
       this.db.exec('RELEASE create_project');
@@ -293,9 +311,16 @@ export class Store {
     return project;
   }
   updateProject(id: string, input: Omit<Project, 'id'>) {
+    // Clients that don't send a preference must preserve the existing setting.
+    const level =
+      input.defaultThinkingLevel === undefined
+        ? (this.project(id)?.defaultThinkingLevel ?? null)
+        : input.defaultThinkingLevel;
     this.db
-      .prepare('UPDATE projects SET name=?, instructions=?, toolsEnabled=? WHERE id=?')
-      .run(input.name, input.instructions, 1, id);
+      .prepare(
+        'UPDATE projects SET name=?, instructions=?, toolsEnabled=1, defaultThinkingLevel=? WHERE id=?',
+      )
+      .run(input.name, input.instructions, level, id);
     return this.project(id)!;
   }
   projectPath(id: string) {
