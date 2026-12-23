@@ -19,6 +19,7 @@ export function projectPluginsApi(
   };
   const snapshot = (id: string) => ({
     browser: runner.browser?.projectEnabled(id) ?? false,
+    browserDefault: runner.browser?.defaultOn(id) ?? false,
     browserSystemEnabled: runner.browser?.enabled() ?? false,
     excel: runner.excel?.projectEnabled(id) ?? false,
     mssql: sql.projectEnabled(id),
@@ -45,6 +46,7 @@ export function projectPluginsApi(
       });
     const value = z
       .object({
+        browserDefault: z.boolean().optional(),
         browser: z.boolean().optional(),
         excel: z.boolean().optional(),
         mssql: z.boolean().optional(),
@@ -57,6 +59,15 @@ export function projectPluginsApi(
       sql.store.db
         .prepare("INSERT OR REPLACE INTO project_plugins VALUES (?,'browser',?)")
         .run(id, Number(value.browser));
+    if (value.browserDefault !== undefined)
+      sql.store.setMeta('browser:default:' + id, String(value.browserDefault));
+    if (value.browser === false || value.browserDefault === false) {
+      for (const row of sql.store.db
+        .prepare('SELECT id,browserEnabled FROM conversations WHERE projectId=?')
+        .all(id))
+        if (value.browser === false || row.browserEnabled == null)
+          runner.browser?.detach(String(row.id));
+    }
     if (value.excel !== undefined)
       sql.store.db
         .prepare("INSERT OR REPLACE INTO project_plugins VALUES (?,'excel',?)")

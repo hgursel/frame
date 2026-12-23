@@ -8,6 +8,7 @@ export type Sandbox = {
   writable: string;
   readonly: string[];
   hidden?: string[];
+  offline?: boolean;
   pythonPath?: string;
 };
 /** Empty mount namespace: never bind the host root, home, /proc, sockets, or Frame data. */
@@ -17,6 +18,7 @@ export function sandboxArgs(config: Sandbox, command: string | string[]) {
     '--die-with-parent',
     '--new-session',
     '--unshare-user',
+    ...(config.offline ? ['--unshare-net'] : []),
     '--unshare-pid',
     '--unshare-ipc',
     '--unshare-uts',
@@ -78,7 +80,12 @@ export function sandboxArgs(config: Sandbox, command: string | string[]) {
     ...(Array.isArray(command) ? command : ['/bin/bash', '--noprofile', '--norc', '-c', command]),
   ];
 }
-export function sandboxExec(config: Sandbox, command: string, signal?: AbortSignal, timeout = 120) {
+export function sandboxExec(
+  config: Sandbox,
+  command: string | string[],
+  signal?: AbortSignal,
+  timeout = 120,
+) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn('bwrap', sandboxArgs(config, command), {
       stdio: ['ignore', 'pipe', 'pipe'],

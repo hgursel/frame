@@ -9,7 +9,7 @@ export default defineConfig({
     outDir: '../dist/browser-extension',
     emptyOutDir: true,
     rollupOptions: {
-      input: { panel: 'extension/sidepanel.html', background: 'extension/background.js' },
+      input: { popup: 'extension/popup.html', background: 'extension/background.js' },
       output: {
         entryFileNames: (chunk) =>
           chunk.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js',

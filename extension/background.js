@@ -1,15 +1,22 @@
+import {
+  attached,
+  windows,
+  groups,
+  restored,
+  persist,
+  openTask,
+  groupTask,
+  showStatus,
+} from './workspace.js';
 import { pageCommand } from './page.js';
 let busy = false;
 let initialized = false;
 let sessions = [];
 let generation = 0;
-// Bindings are deliberately memory-only. Worker/browser restart requires explicit reattachment.
-const attached = new Map();
 const prepared = new Map();
-const groups = new Map();
 const popups = new Map();
 chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+
 chrome.alarms.create('frame-browser-poll', { periodInMinutes: 0.5 });
 const config = async () => (await chrome.storage.local.get('connection')).connection;
 const safeUrl = (value) => {
@@ -43,7 +50,7 @@ async function tabInfo(id) {
 }
 async function assertTab(conversationId, id) {
   if (attached.get(String(id)) !== conversationId)
-    throw new Error('Tab is not attached locally. Attach it again in the side panel.');
+    throw new Error('Tab is not attached locally. Start a new task in Frame.');
   const t = await tabInfo(id);
   const c = await config();
   if (new URL(t.url).origin === c.origin) throw new Error('Frame cannot automate its own website.');
@@ -78,6 +85,19 @@ function planKey(plan) {
 async function prepare(conversationId, actions) {
   const results = [];
   for (const a of actions) {
+    if (a.kind === 'activate') {
+      const tab = await assertTab(conversationId, a.tab);
+      results.push({
+        action: a,
+        url: tab.url,
+        title: tab.title,
+        label: 'Show tab',
+        review: false,
+        reason: 'Switch task tabs.',
+        fingerprint: tab.url,
+      });
+      continue;
+    }
     if (a.kind === 'navigate') {
       safeUrl(a.url);
       const c = await config();
@@ -105,6 +125,8 @@ async function prepare(conversationId, actions) {
   return results;
 }
 async function execute(conversationId, p, check) {
+  const { upload, ...plan } = p;
+  p = plan;
   const plans = prepared.get(conversationId) || [];
   const key = planKey(p),
     index = plans.indexOf(key);
@@ -123,26 +145,10 @@ async function execute(conversationId, p, check) {
     if (a.tab) t = await chrome.tabs.update(Number(a.tab), { url: a.url });
     else {
       if (attached.size >= 30) throw new Error('Detach a tab before opening more task tabs.');
-      t = await chrome.tabs.create({ url: a.url, active: false });
-      attached.set(String(t.id), conversationId);
-      try {
-        let group = groups.get(conversationId);
-        if (group !== undefined) {
-          try {
-            await chrome.tabGroups.get(group);
-          } catch {
-            group = undefined;
-          }
-        }
-        group = await chrome.tabs.group({
-          tabIds: [t.id],
-          ...(group === undefined ? {} : { groupId: group }),
-        });
-        groups.set(conversationId, group);
-        await chrome.tabGroups.update(group, { title: 'Frame task', color: 'yellow' });
-      } catch {
-        /* Grouping can be unavailable across windows. The tab is still scoped. */
-      }
+      t = await openTask(
+        sessions.find((s) => s.conversationId === conversationId),
+        a.url,
+      );
     }
     return {
       ok: true,
@@ -153,12 +159,20 @@ async function execute(conversationId, p, check) {
   const info = await assertTab(conversationId, a.tab);
   const { frameId, ref } = a.ref ? splitRef(a.ref) : { frameId: 0, ref: undefined };
   await check();
-  const [execution] = await page(a.tab, 'execute', { ...p, action: { ...a, ref } }, frameId);
+  await chrome.tabs.update(Number(a.tab), { active: true });
+  if (a.kind === 'activate') return { ok: true, tab: info, notice: 'Showing tab.' };
+  const [execution] = await page(
+    a.tab,
+    'execute',
+    { ...p, ...(upload ? { upload } : {}), action: { ...a, ref } },
+    frameId,
+  );
   if (execution?.result?.ok !== true)
     throw new Error('Page changed or action outcome unknown. Inspect the page before continuing.');
   return {
     ok: true,
     tab: info,
+    ...(execution.result.data ? { data: execution.result.data } : {}),
     notice: 'Action dispatched. Verify the resulting page; this is not a receipt from the website.',
   };
 }
@@ -219,26 +233,62 @@ async function run(command) {
   }
   throw new Error('Unknown browser command.');
 }
+let socket,
+  retryAt = 0,
+  pending = false,
+  lastPoll = 0;
+function connect(c) {
+  if (socket || Date.now() < retryAt) return;
+  const ws = (socket = new WebSocket(
+    c.origin.replace(/^https:/, 'wss:') + '/api/browser/device/wake',
+  ));
+  ws.onopen = () => ws.send(c.token);
+  ws.onmessage = () => void poll();
+  ws.onclose = () => {
+    if (socket === ws) socket = undefined;
+    retryAt = Date.now() + 15000;
+  };
+}
 async function poll() {
-  if (busy || !(await config())) return;
+  if (busy) {
+    pending = true;
+    return;
+  }
   busy = true;
+  const g = generation;
   try {
+    await restored;
+    const c = await config();
+    if (!c) return;
+    connect(c);
     const reply = await request('/api/browser/device/poll');
+    if (g !== generation) return;
+    lastPoll = Date.now();
     sessions = reply.sessions;
+    await chrome.storage.session.remove('lastError');
+    const permitted = new Set(
+      sessions.flatMap((s) => s.tabs.map((t) => s.conversationId + ':' + t.id)),
+    );
+    for (const [tab, id] of attached) if (!permitted.has(id + ':' + tab)) attached.delete(tab);
+    for (const id of windows.keys())
+      if (!sessions.some((s) => s.conversationId === id)) {
+        windows.delete(id);
+        groups.delete(id);
+        prepared.delete(id);
+      }
     if (!initialized) {
       initialized = true;
-      // A restarted service worker has no local tab grants. Cancel server bindings before polling again.
-      if (sessions.length && !attached.size) {
-        for (const s of sessions)
-          await request(`/api/conversations/${s.conversationId}/browser`, 'DELETE');
-        sessions = [];
-        return;
-      }
+      for (const s of sessions)
+        for (const t of s.tabs) {
+          if (
+            attached.get(t.id) !== s.conversationId ||
+            !(await chrome.tabs.get(Number(t.id)).catch(() => null))
+          )
+            await release(s.conversationId, t.id);
+        }
     }
-    const permitted = new Set(
-      sessions.flatMap((s) => s.tabs.map((t) => `${s.conversationId}:${t.id}`)),
-    );
-    for (const [tab, chat] of attached) if (!permitted.has(`${chat}:${tab}`)) attached.delete(tab);
+    await persist();
+    await showStatus(sessions).catch(() => {});
     if (reply.command) {
       const c = reply.command;
       let body;
@@ -247,18 +297,44 @@ async function poll() {
       } catch (e) {
         body = { error: String(e.message || e).slice(0, 2000) };
       }
+      if (g !== generation) return;
       await request(`/api/browser/device/commands/${c.id}`, 'POST', body);
+      pending = true;
     }
   } catch (e) {
+    await chrome.action.setBadgeText({ text: '!' });
     await chrome.storage.session.set({ lastError: String(e.message || e) });
   } finally {
     busy = false;
+    if (pending) {
+      pending = false;
+      void poll();
+    }
   }
 }
 chrome.alarms.onAlarm.addListener(() => void poll());
-setInterval(() => void poll(), 1000);
+setInterval(() => {
+  if (Date.now() - lastPoll >= (socket?.readyState === 1 ? 9000 : 1500)) void poll();
+}, 500);
+void poll();
+const release = (id, tab) => request('/api/browser/device/release', 'POST', { id, tab });
+chrome.notifications.onClicked.addListener(async (id) => {
+  const c = await config();
+  if (c && sessions.some((s) => s.conversationId === id))
+    await chrome.tabs.create({ url: c.origin + '/?conversation=' + encodeURIComponent(id) });
+});
 chrome.tabs.onRemoved.addListener((tab) => {
-  attached.delete(String(tab));
+  const id = attached.get(String(tab));
+  if (id) {
+    attached.delete(String(tab));
+    if (![...attached.values()].includes(id)) {
+      windows.delete(id);
+      groups.delete(id);
+      prepared.delete(id);
+    }
+    void persist();
+    void release(id, String(tab)).catch(() => {});
+  }
   popups.delete(tab);
 });
 chrome.tabs.onCreated.addListener((t) => {
@@ -269,18 +345,18 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   if (!opener || !change.url || !/^https?:/.test(change.url)) return;
   popups.delete(id);
   void (async () => {
+    const t = await chrome.tabs.get(id);
     const tab = await tabInfo(id);
     const c = await config();
     if (!c || new URL(tab.url).origin === c.origin) return;
     const r = await request('/api/browser/device/child-tab', 'POST', { opener, tab });
     attached.set(tab.id, r.conversationId);
-    const groupId = groups.get(r.conversationId);
-    const group = await chrome.tabs.group({
-      tabIds: [id],
-      ...(groupId === undefined ? {} : { groupId }),
-    });
-    groups.set(r.conversationId, group);
-    await chrome.tabGroups.update(group, { title: 'Frame task', color: 'yellow' });
+    await persist();
+    if (t.windowId === windows.get(r.conversationId))
+      await groupTask(
+        sessions.find((s) => s.conversationId === r.conversationId),
+        id,
+      );
   })().catch(() => {});
 });
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -291,6 +367,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       const c = await config();
       return {
         paired: !!c,
+        sessions: sessions.map(({ conversationId, title, running }) => ({
+          conversationId,
+          title,
+          running,
+        })),
         origin: c?.origin,
         deviceId: c?.id,
         ...(await chrome.storage.session.get('lastError')),
@@ -317,55 +398,34 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       generation++;
       attached.clear();
       prepared.clear();
+      windows.clear();
+      groups.clear();
+      sessions = [];
+      socket?.close();
+      await persist();
       await chrome.storage.local.set({ connection: { ...c, ...d } });
+      await poll();
+      return { ok: true };
+    }
+    if (message.type === 'stop') {
+      if (!sessions.some((s) => s.conversationId === message.id))
+        throw new Error('Unknown browser session');
+      await release(message.id);
+      await poll();
       return { ok: true };
     }
     if (message.type === 'disconnect') {
       generation++;
-      const chats = [...new Set(attached.values())];
+      socket?.close();
+      for (const s of sessions) await release(s.conversationId).catch(() => {});
+      sessions = [];
       attached.clear();
       prepared.clear();
-      for (const id of chats)
-        await request(`/api/conversations/${id}/browser`, 'DELETE').catch(() => {});
+      groups.clear();
+      windows.clear();
+      await persist();
       await chrome.storage.local.remove('connection');
-      return { ok: true };
-    }
-    if (message.type === 'attach') {
-      const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const c = await config();
-      if (!t?.id || new URL(safeUrl(t.url)).origin === c.origin)
-        throw new Error('Open the website tab you want Frame to use.');
-      const existing = attached.get(String(t.id));
-      if (existing && existing !== message.conversationId)
-        throw new Error('Detach this tab from its other Frame conversation first.');
-      const state = await request(`/api/conversations/${message.conversationId}/browser`);
-      if (state.device && state.device.id !== c.id)
-        throw new Error('Disconnect the other browser from this conversation first.');
-      const tabs = state.tabs.filter((t) => attached.get(t.id) === message.conversationId);
-      const item = await tabInfo(t.id);
-      if (!tabs.some((t) => t.id === item.id)) tabs.push(item);
-      const result = await request(`/api/conversations/${message.conversationId}/browser`, 'POST', {
-        tabs,
-      });
-      attached.set(item.id, message.conversationId);
-      await poll();
-      return result;
-    }
-    if (message.type === 'api') {
-      if (message.method === 'DELETE' && /\/browser$/.test(message.path)) {
-        generation++;
-        const chat = message.path.split('/')[3];
-        for (const [t, c] of attached) if (c === chat) attached.delete(t);
-        prepared.delete(chat);
-      }
-      if (/\/stop$/.test(message.path)) {
-        generation++;
-        prepared.clear();
-      }
-      return request(message.path, message.method, message.body);
-    }
-    if (message.type === 'tick') {
-      await poll();
+      await chrome.action.setBadgeText({ text: '' });
       return { ok: true };
     }
     throw new Error('Unsupported extension request.');

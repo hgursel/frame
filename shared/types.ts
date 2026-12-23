@@ -37,6 +37,7 @@ export interface Conversation {
   archived?: boolean;
   /** Null inherits the project’s default MCP selection. An empty list disables MCP. */
   mcpServers?: string[] | null;
+  browserEnabled?: boolean | null;
   scheduled?: boolean;
   id: string;
   projectId: string;

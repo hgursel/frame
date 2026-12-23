@@ -207,6 +207,6 @@ The registered-script plugin with per-operation JSON inputs, approvals, and `.en
 
 ## Frame for Browser
 
-Implemented: Chrome extension packaging and side panel; per-account HTTPS pairing/revocation; project opt-in; shared conversations; attached/task tabs; text/table snapshots; vision-gated screenshots in conversation history; structured actions with specific batch review; login/MFA handoff; cancellation, stale-target checks and no automatic command replay; exclusion of browser-derived conversations from automatic learning.
+Frame for Browser now runs from chat with a dedicated window per conversation, optional second-monitor placement, project defaults, multi-tab navigation, login handoffs, manual takeover, Chrome notifications, reviewed file transfers and offline Python analysis. See [Frame for Browser](FRAME_FOR_BROWSER.md).
 
-Acceptance still required: real Windows managed Chrome, actual model tool/vision reliability, and target internal websites (especially custom controls and autosave). Website file transfer, unattended browser schedules, closed-shadow/custom trusted-input support, and managed extension distribution are not part of this release.
+Managed Windows Chrome, physical monitors, website-specific controls, real model behavior and deployment policies still need acceptance testing. Scheduled browser use and managed distribution are outside this release.

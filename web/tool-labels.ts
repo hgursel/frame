@@ -1,5 +1,7 @@
 const labels: Record<string, string> = {
-  browser_tabs: 'List attached tabs',
+  browser_tabs: 'List browser tabs',
+  browser_files: 'Find chat files',
+  browser_python: 'Analyze browser data with Python',
   browser_snapshot: 'Read browser page',
   browser_screenshot: 'Capture browser screenshot',
   browser_actions: 'Perform browser actions',

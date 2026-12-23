@@ -53,7 +53,7 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 
 ### Frame for Browser (Chrome on Windows)
 
-Connect Chrome to your personal Frame account and use the same project conversation in the extension side panel or Frame website. Attach selected tabs, read page text/tables, navigate and search, capture screenshots with a vision model, and review specific batches before website-changing actions. Existing website sessions remain in Chrome; login/MFA uses a user handoff. Admins enable the capability globally; project owners opt in per project. Browser-used conversations are excluded from automatic knowledge learning.
+Pair Chrome once, enable Browser from the chat’s + menu and ask Frame to open a website. Each chat uses a dedicated window with existing sign-ins, multiple tabs and optional second-monitor placement. Review changes and file transfers in Frame, take control when needed and use isolated Python for analysis. Browser conversations are excluded from automatic learning.
 
 `npm run build` produces the extension ZIP, downloadable from **Settings → Frame for Browser**. This initial release uses unpacked installation; managed distribution is separate. Unknown/autosaving controls require review, and unsupported custom controls require user handoff. Real Windows Chrome, internal websites, and local-model acceptance remain required. [Installation, controls, and limitations →](docs/FRAME_FOR_BROWSER.md)
 

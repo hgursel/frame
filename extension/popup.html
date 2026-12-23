@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Frame for Browser</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 14px system-ui;
+        --green: #137755;
+      }
+      body {
+        margin: 18px;
+        width: 270px;
+      }
+      h1 {
+        font-size: 19px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      label,
+      input,
+      button {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 9px;
+        border-radius: 8px;
+        border: 1px solid #8886;
+        margin: 6px 0 12px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--green);
+        color: white;
+      }
+      p,
+      small {
+        overflow-wrap: anywhere;
+      }
+      button.danger,
+      [role='alert'] {
+        color: light-dark(#b32323, #ff9999);
+      }
+      [hidden] {
+        display: none;
+      }
+      #status {
+        font-weight: 600;
+        color: light-dark(#137755, #60d2a5);
+      }
+    </style>
+  </head>
+  <body>
+    <h1><img width="25" src="icon.png" alt="" />Frame for Browser</h1>
+    <form hidden>
+      <label
+        >Frame HTTPS address<input
+          name="origin"
+          required
+          type="url"
+          placeholder="https://frame.example.com"
+      /></label>
+      <label
+        >One-time pairing code<input name="code" required type="password" autocomplete="off"
+      /></label>
+      <label>Device name<input name="name" required maxlength="100" value="Work Chrome" /></label>
+      <button class="primary">Connect Frame</button>
+    </form>
+    <section hidden>
+      <p id="status"></p>
+      <small></small>
+      <div id="tasks"></div>
+      <button class="primary" id="open">Open Frame</button
+      ><button id="disconnect">Disconnect</button>
+    </section>
+    <p role="alert"></p>
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

@@ -73,6 +73,7 @@ export class Store {
       pinned: 'INTEGER NOT NULL DEFAULT 0',
       archived: 'INTEGER NOT NULL DEFAULT 0',
       mcpServers: 'TEXT',
+      browserEnabled: 'INTEGER',
       thinkingLevel: 'TEXT',
     })) {
       if (
@@ -331,6 +332,7 @@ export class Store {
       ...row,
       pinned: !!row.pinned,
       archived: !!row.archived,
+      browserEnabled: row.browserEnabled == null ? null : !!row.browserEnabled,
       mcpServers: row.mcpServers ? JSON.parse(String(row.mcpServers)) : null,
     } as Conversation;
   }
@@ -377,19 +379,23 @@ export class Store {
   updateConversation(
     id: string,
     patch: Partial<
-      Pick<Conversation, 'pinned' | 'archived' | 'title' | 'mcpServers' | 'thinkingLevel'>
+      Pick<
+        Conversation,
+        'pinned' | 'archived' | 'title' | 'mcpServers' | 'thinkingLevel' | 'browserEnabled'
+      >
     >,
   ) {
     const chat = { ...this.conversation(id)!, ...patch };
     this.db
       .prepare(
-        'UPDATE conversations SET title=?, pinned=?, archived=?, mcpServers=?, thinkingLevel=? WHERE id=?',
+        'UPDATE conversations SET title=?, pinned=?, archived=?, mcpServers=?, browserEnabled=?, thinkingLevel=? WHERE id=?',
       )
       .run(
         chat.title,
         Number(chat.pinned),
         Number(chat.archived),
         chat.mcpServers ? JSON.stringify(chat.mcpServers) : null,
+        chat.browserEnabled == null ? null : Number(chat.browserEnabled),
         chat.thinkingLevel ?? null,
         id,
       );

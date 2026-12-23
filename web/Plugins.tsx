@@ -274,6 +274,7 @@ export function PluginSettings() {
 }
 export function ProjectPlugins({ projectId }: { projectId: string }) {
   const [browser, setBrowser] = useState(false);
+  const [browserDefault, setBrowserDefault] = useState(false);
   const [browserSystem, setBrowserSystem] = useState(false);
   const [excel, setExcel] = useState(false);
   const [reports, setReports] = useState(false);
@@ -292,6 +293,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
     let live = true;
     void api<{
       browser: boolean;
+      browserDefault: boolean;
       browserSystemEnabled: boolean;
       excel: boolean;
       mssql: boolean;
@@ -304,6 +306,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
       .then((v) => {
         if (live) {
           setBrowser(v.browser);
+          setBrowserDefault(v.browserDefault);
           setBrowserSystem(v.browserSystemEnabled);
           setExcel(v.excel);
           setEnabled(v.mssql);
@@ -333,10 +336,21 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
           disabled={!loaded || busy}
           onChange={(e) => setBrowser(e.target.checked)}
         />
-        Frame for Browser
+        Frame for Browser · Available in this project
       </label>
+      {browser && (
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            disabled={!loaded || busy}
+            checked={browserDefault}
+            onChange={(e) => setBrowserDefault(e.target.checked)}
+          />{' '}
+          Enable Browser by default
+        </label>
+      )}
       <p className="muted small">
-        Attach Chrome tabs and review website changes.{' '}
+        Use a dedicated Chrome window from the chat’s + menu.{' '}
         {browserSystem
           ? 'Browser is enabled system-wide.'
           : 'An administrator must enable Browser first.'}
@@ -411,6 +425,7 @@ export function ProjectPlugins({ projectId }: { projectId: string }) {
             try {
               await api(`/projects/${projectId}/plugins`, 'PUT', {
                 browser,
+                browserDefault,
                 excel,
                 mssql: enabled,
                 charts,

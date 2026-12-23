@@ -1,3 +1,4 @@
+import { browserWake } from './wake.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { browserTabSchema } from '../../shared/browser.js';
@@ -9,35 +10,13 @@ import path from 'node:path';
 /** Narrow device access. Never grant extension tokens administration, email-send, files, or SQL approval. */
 export function browserDeviceRoute(url: string, method: string) {
   const p = url.split('?')[0]!;
-  if (
-    method === 'GET' &&
-    [
-      '/api/projects',
-      '/api/conversations',
-      '/api/settings',
-      '/api/auth/me',
-      '/api/browser/config',
-      '/api/browser/device/poll',
-    ].includes(p)
-  )
-    return true;
-  if (method === 'POST' && ['/api/conversations', '/api/browser/device/child-tab'].includes(p))
-    return true;
-  if (method === 'GET' && /^\/api\/projects\/[^/]+\/plugins$/.test(p)) return true;
-  if (method === 'GET' && /^\/api\/conversations\/[^/]+$/.test(p)) return true;
-  if (method === 'GET' && /^\/api\/conversations\/[^/]+\/browser\/images\/[a-f0-9]{64}$/.test(p))
-    return true;
-  if (['GET', 'POST'].includes(method) && /^\/api\/browser\/device\/commands\/[^/]+$/.test(p))
-    return true;
+  if (method === 'GET' && p === '/api/browser/device/poll') return true;
   if (
     method === 'POST' &&
-    /^\/api\/conversations\/[^/]+\/(messages|stop|questions\/[^/]+)$/.test(p)
+    ['/api/browser/device/child-tab', '/api/browser/device/release'].includes(p)
   )
     return true;
-  if (
-    ['GET', 'POST', 'DELETE'].includes(method) &&
-    /^\/api\/conversations\/[^/]+\/browser(?:\/reviews\/[^/]+)?$/.test(p)
-  )
+  if (['GET', 'POST'].includes(method) && /^\/api\/browser\/device\/commands\/[^/]+$/.test(p))
     return true;
   return false;
 }
@@ -47,6 +26,7 @@ export function browserApi(
   runner: Runner,
   origin: string,
 ) {
+  browserWake(app, browser, origin);
   const device = (req: any) =>
     browser.authenticate(String(req.headers.authorization || '').replace(/^Bearer /, ''));
   const requireHttps = () => {
@@ -93,14 +73,33 @@ export function browserApi(
       .parse(req.body);
     return browser.childTab(device(req).id, b.opener, b.tab);
   });
-  app.get('/api/browser/device/poll', async (req) => browser.poll(device(req).id));
+  app.get('/api/browser/device/poll', async (req) => {
+    const response = browser.poll(device(req).id);
+    return {
+      ...response,
+      sessions: response.sessions.map((s) => ({
+        ...s,
+        running: runner.active.has(s.conversationId),
+      })),
+    };
+  });
+  app.post('/api/browser/device/release', async (req) => {
+    const { id, tab } = z.object({ id: z.uuid(), tab: z.string().optional() }).parse(req.body);
+    const d = device(req);
+    if (browser.state(id).device?.id !== d.id)
+      throw Object.assign(new Error('Unknown session'), { statusCode: 404 });
+    if (tab && browser.removeTab(d.id, id, tab)) return { ok: true };
+    if (!tab) browser.detach(id);
+    runner.stop(id);
+    return { ok: true };
+  });
   app.get<{ Params: { id: string } }>('/api/browser/device/commands/:id', async (req) => {
     browser.valid(device(req).id, z.uuid().parse(req.params.id));
     return { valid: true };
   });
   app.post<{ Params: { id: string } }>(
     '/api/browser/device/commands/:id',
-    { bodyLimit: 5 * 1024 * 1024 },
+    { bodyLimit: 15 * 1024 * 1024 },
     async (req) => {
       const b = z
         .object({ result: z.unknown().optional(), error: z.string().max(2000).optional() })
@@ -112,14 +111,13 @@ export function browserApi(
   app.get<{ Params: { id: string } }>('/api/conversations/:id/browser', async (req) =>
     browser.state(req.params.id),
   );
-  app.post<{ Params: { id: string } }>('/api/conversations/:id/browser', async (req) => {
-    if (runner.active.has(req.params.id))
-      throw Object.assign(new Error('Stop the current task before attaching tabs.'), {
-        statusCode: 409,
-      });
-    const b = z.object({ tabs: z.unknown() }).strict().parse(req.body);
-    browser.bind(req.user.id, req.params.id, device(req).id, b.tabs);
-    return browser.state(req.params.id);
+  app.post<{ Params: { id: string } }>('/api/conversations/:id/browser/takeover', async (req) => {
+    const id = req.params.id;
+    const run = runner.active.get(id);
+    if (!run || run.stopRequested)
+      throw Object.assign(new Error('Task has ended'), { statusCode: 409 });
+    browser.takeControl(id, run.runId);
+    return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/conversations/:id/browser', async (req) => {
     browser.detach(req.params.id);
