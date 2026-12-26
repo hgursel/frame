@@ -1,3 +1,4 @@
+import { appsApi } from './apps/api.js';
 import { placementSchema } from '../shared/browser.js';
 import { checkThinking, levelValue, thinkingSchema } from './thinking.js';
 import { McpService } from './mcp/service.js';
@@ -309,6 +310,7 @@ export async function createApp(options: {
   browserApi(app, browser, runner, origin);
   emailApi(app, email);
   scheduledApi(app, scheduled);
+  appsApi(app, runner, python.executable, email, options.generator);
   app.get('/api/auth/status', async () => ({
     setupRequired: !store.db.prepare('SELECT id FROM users LIMIT 1').get(),
   }));

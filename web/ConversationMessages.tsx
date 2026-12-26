@@ -274,7 +274,10 @@ export function ConversationMessages({
                   ) : (
                     <div className="response-text" key={block.key}>
                       <RichMarkdown
-                        text={m.text}
+                        text={m.text.replace(
+                          /\x60{3}frame-app\s*[\s\S]*?\x60{3}/gi,
+                          '**Frame app design** · Review the preview before publishing.',
+                        )}
                         streaming={snapshot.running && index === snapshot.messages.length - 1}
                       />
                       {!snapshot.running && (

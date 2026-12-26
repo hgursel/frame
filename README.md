@@ -22,6 +22,8 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 
 ## Features
 
+- **[Frame Apps](docs/APPS.md)** lets admins build interactive dashboards in project chat, test data sources, and publish to users or departments. Viewers can explore the latest shared data, ask private questions, export PDF, Excel or CSV, and review internal email before sending.
+
 ### Company knowledge that grows with your work
 
 - **Bring your documents.** Upload Markdown, TXT, CSV, PDF, and DOCX files to the current conversation. They reach the model with your next message; explicitly choose **Add to project knowledge** to reuse a file elsewhere.

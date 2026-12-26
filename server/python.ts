@@ -199,3 +199,23 @@ export async function reportCommand(pythonPath: string, input: object, signal?: 
     ),
   );
 }
+
+export async function appCommand(pythonPath: string, input: object) {
+  try {
+    return JSON.parse(
+      await command(
+        pythonPath,
+        ['-I', path.join(appRoot, 'python', 'apps.py')],
+        JSON.stringify(input),
+        undefined,
+        45000,
+        16000000,
+      ),
+    );
+  } catch {
+    throw Object.assign(
+      new Error('App processing failed. Check the file, data size and Frame Python setup.'),
+      { statusCode: 422 },
+    );
+  }
+}

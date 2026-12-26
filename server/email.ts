@@ -135,6 +135,38 @@ export class Email extends EventEmitter {
       debug: false,
     });
   }
+  appMessage(input: unknown) {
+    const c = this.config();
+    if (!c.enabled) throw fail('Email is not configured by the administrator.', 409);
+    const msg = contentSchema.parse(input);
+    return {
+      ...msg,
+      to: this.recipients(msg.to, c),
+      from: { name: c.fromName, address: c.fromEmail },
+    };
+  }
+  async sendApp(input: unknown, attachment?: { filename: string; content: Buffer }) {
+    const msg = this.appMessage(input);
+    const transport = this.transport(this.config());
+    try {
+      const info = await transport.sendMail({
+        from: msg.from,
+        to: msg.to.map((address) => ({ address, name: '' })),
+        subject: msg.subject,
+        text: msg.body + '\n\n' + EMAIL_FOOTER,
+        html: renderEmailHtml(msg.body),
+        headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' },
+        attachments: attachment ? [attachment] : [],
+        disableFileAccess: true,
+        disableUrlAccess: true,
+      });
+      return { accepted: info.accepted.map(String), rejected: info.rejected.map(String) };
+    } catch {
+      throw fail('SMTP delivery could not be confirmed. Check before resending.', 409);
+    } finally {
+      transport.close();
+    }
+  }
   async verify() {
     const c = this.config();
     if (!c.host) throw fail('Configure an SMTP host first.');
