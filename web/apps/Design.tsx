@@ -204,7 +204,7 @@ export function Preview({
       refresh: false,
     });
   const [files, upload] = useState<Tables>({}),
-    [data, load] = useState<Tables>(),
+    [preview, load] = useState<{ raw: string; data: Tables }>(),
     [scope, set] = useState<Scope>({ search: '', filters: {} }),
     [page, tab] = useState(0);
   const [busy, work] = useState(false),
@@ -239,6 +239,7 @@ export function Preview({
   try {
     parsed = definition.safeParse(JSON.parse(raw));
   } catch {}
+  const data = raw === preview?.raw ? preview.data : undefined;
   const spec = parsed?.data;
   async function run(publish: boolean) {
     if (!spec) return;
@@ -252,7 +253,7 @@ export function Preview({
       );
       if (publish) open(result.id);
       else {
-        load(result.data);
+        load({ raw, data: result.data });
         set(defaults(spec));
         tab(0);
       }

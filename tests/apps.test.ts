@@ -59,6 +59,7 @@ test('Apps restrict publishing, recheck department and refresh rights and preser
     const visible = (await viewer(url)).json();
     assert.equal(visible.layout.sources, undefined);
     assert.equal(visible.edit, false);
+    assert.deepEqual(visible.thumbnail[0].values, [1, 1]);
     assert.deepEqual(visible.data, files);
     assert.equal((await viewer(url + '/refresh', 'POST', {})).statusCode, 403);
     await share(true);
@@ -159,6 +160,22 @@ test('Apps deny write SQL, broken pages, unapproved MCP tools and redirects to a
       url: 'https://example.org/people',
     });
     assert.equal(saved.statusCode, 200);
+    const previous = globalThis.fetch;
+    try {
+      globalThis.fetch = async (url, init) => {
+        assert.equal(url, 'https://example.org/people');
+        assert.equal(init?.redirect, 'error');
+        assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer never-display');
+        return Response.json({ results: files.Members });
+      };
+      const response = await preview([
+        { type: 'rest', name: 'Members', connection: saved.json().id, path: 'results' },
+      ]);
+      assert.equal(response.statusCode, 200, response.body);
+      assert.deepEqual(response.json().data.Members, files.Members);
+    } finally {
+      globalThis.fetch = previous;
+    }
     assert.ok(!(await f.auth('/admin/app-connections')).body.includes('never-display'));
     assert.deepEqual((await f.auth('/apps')).json(), []);
     assert.deepEqual(series(filtered(files, scope).Members, spec.pages[0].widgets[0]), [

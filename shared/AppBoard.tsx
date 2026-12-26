@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   filtered,
+  grouped,
   series,
   display,
   type Tables,
@@ -81,13 +82,14 @@ function Chart({
   scope: Scope;
   set: (s: Scope) => void;
 }) {
-  const group = w.drill && Object.hasOwn(scope.filters, w.group!) ? w.drill : w.group!;
+  const group = grouped(w, scope).group!;
   const all = series(rows, { ...w, group }),
     points = all.slice(0, 40);
   const lo = Math.min(0, ...points.map((p) => p.value)),
     hi = Math.max(0, ...points.map((p) => p.value));
   const y = (n: number) => 155 - ((n - lo) / (hi - lo || 1)) * 126;
-  const step = 520 / points.length;
+  const width = Math.max(540, points.length * 88 + 20);
+  const step = (width - 20) / points.length;
   const select = (v: string) => set({ ...scope, filters: { ...scope.filters, [group]: v } });
   return (
     <>
@@ -98,12 +100,17 @@ function Chart({
       </small>
       <div className="app-plot">
         <svg
-          viewBox="0 0 540 192"
-          style={{ minWidth: Math.max(300, points.length * 69) }}
+          viewBox={'0 0 ' + width + ' 192'}
+          style={{ minWidth: Math.max(320, points.length * 78) }}
           aria-label={w.title}
         >
           {[0, 1, 2, 3].map((n) => (
-            <path key={n} d={'M8 ' + (29 + n * 42) + ' H532'} stroke="currentColor" opacity=".09" />
+            <path
+              key={n}
+              d={'M8 ' + (29 + n * 42) + ' H' + (width - 8)}
+              stroke="currentColor"
+              opacity=".09"
+            />
           ))}
           {w.kind === 'line' && (
             <polyline

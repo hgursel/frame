@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { display, series, filtered, scopeSchema, type View } from '../../shared/apps.js';
+import { display, series, grouped, filtered, scopeSchema, type View } from '../../shared/apps.js';
 import { appCommand } from '../python.js';
 import { fail } from './data.js';
 import type { ReportsPlugin } from '../plugins/reports/service.js';
@@ -26,7 +26,7 @@ export async function output(
           ...p,
           widgets: p.widgets.map((w) => {
             if (w.kind === 'table') return w;
-            const points = series(data[w.source], w).map((p) => ({
+            const points = series(data[w.source], grouped(w, scope)).map((p) => ({
               ...p,
               display: display(p.value, w),
             }));

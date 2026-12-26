@@ -80,7 +80,7 @@ export type Card = {
   updated: string;
   edit: boolean;
   refresh: boolean;
-  thumbnail: Layout['pages'][number];
+  thumbnail: { title: string; kind: Widget['kind']; values: number[]; label: string }[];
 };
 export type View = Card & { layout: Layout; data: Tables };
 export type Design = {
@@ -120,6 +120,9 @@ export function filtered(data: Tables, scope: Scope): Tables {
     ]),
   );
 }
+export function grouped(w: Widget, scope: Scope) {
+  return w.drill && w.group && Object.hasOwn(scope.filters, w.group) ? { ...w, group: w.drill } : w;
+}
 export function series(rows: Row[], w: Widget) {
   const groups = new Map<string, { total: number; count: number; min: number; max: number }>();
   for (const r of rows) {
@@ -156,6 +159,30 @@ export function display(n: number, w: Widget) {
       : w.format === 'percent'
         ? { style: 'percent' }
         : {}),
+  });
+}
+export function thumbnail(layout: Layout, tables: Tables): Card['thumbnail'] {
+  const scope = defaults(layout),
+    data = filtered(tables, scope);
+  return layout.pages[0].widgets.slice(0, 6).map((w) => {
+    const rows = data[w.source];
+    const values =
+      w.kind === 'table'
+        ? []
+        : series(rows, grouped(w, scope))
+            .slice(0, 8)
+            .map((v) => v.value);
+    return {
+      kind: w.kind,
+      title: w.title,
+      values,
+      label:
+        w.kind === 'metric'
+          ? display(values[0] ?? 0, w)
+          : w.kind === 'table'
+            ? rows.length + ' rows'
+            : '',
+    };
   });
 }
 export function appBlock(text: string) {

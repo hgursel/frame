@@ -12,27 +12,44 @@ function Thumbnail({ card }: { card: Card }) {
   return (
     <div className="app-thumb" aria-hidden="true">
       <div>
-        {card.thumbnail.widgets.slice(0, 6).map((w, i) => (
+        {card.thumbnail.map((w, i) => (
           <div className={'mini ' + w.kind} key={i}>
             <b>{w.title}</b>
             {w.kind === 'metric' ? (
-              <span />
+              <strong>{w.label}</strong>
             ) : w.kind === 'table' ? (
               <>
-                <hr />
+                <small>{w.label}</small>
                 <hr />
                 <hr />
               </>
             ) : w.kind === 'bar' ? (
               <div>
-                {[31, 57, 36, 68, 55, 88, 75].map((h) => (
-                  <i key={h} style={{ height: h + '%' }} />
+                {w.values.map((h, j) => (
+                  <i
+                    key={j}
+                    style={{
+                      height:
+                        (100 * Math.abs(h)) / (Math.max(...w.values.map(Math.abs)) || 1) + '%',
+                      opacity: h < 0 ? 0.5 : 1,
+                    }}
+                  />
                 ))}
               </div>
             ) : (
               <svg viewBox="0 0 160 36">
                 <path
-                  d="M0 32 L28 18 L52 26 L80 12 L110 21 L140 5 L160 11"
+                  d={w.values
+                    .map(
+                      (v, j) =>
+                        (j ? 'L' : 'M') +
+                        (j * 160) / Math.max(1, w.values.length - 1) +
+                        ' ' +
+                        (32 -
+                          (28 * (v - Math.min(...w.values))) /
+                            (Math.max(...w.values) - Math.min(...w.values) || 1)),
+                    )
+                    .join(' ')}
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="3"

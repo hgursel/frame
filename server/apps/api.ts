@@ -11,6 +11,7 @@ import { Board } from '../../shared/AppBoard.js';
 import {
   definition,
   defaults,
+  thumbnail,
   scopeSchema,
   audience,
   rowsSchema,
@@ -32,6 +33,7 @@ type Stored = {
   version: number;
   updated: string;
   access: string;
+  thumbnail: string;
 };
 const identify = (req: FastifyRequest) => z.object({ id: z.uuid() }).parse(req.params).id;
 const version = z.number().int().nonnegative();
@@ -44,6 +46,20 @@ const change = z.object({
   access: audience,
   files: z.record(z.string(), rowsSchema).default({}),
 });
+function checkPages(layout: Definition, data: Tables) {
+  for (let page = 0; page < layout.pages.length; page++) {
+    renderToStaticMarkup(
+      createElement(Board, {
+        layout,
+        data,
+        scope: defaults(layout),
+        page,
+        set: () => {},
+        setPage: () => {},
+      }),
+    );
+  }
+}
 const limits = { bodyLimit: 9500000 };
 export function appsApi(
   app: FastifyInstance,
@@ -56,11 +72,18 @@ export function appsApi(
     { db } = store;
   db.exec(`
  CREATE TABLE IF NOT EXISTS app_connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,auth TEXT,secret TEXT);
- CREATE TABLE IF NOT EXISTS frame_apps(id TEXT PRIMARY KEY,owner TEXT,project TEXT,spec TEXT,version INTEGER,updated TEXT,access TEXT,data TEXT);
+ CREATE TABLE IF NOT EXISTS frame_apps(id TEXT PRIMARY KEY,owner TEXT,project TEXT,spec TEXT,version INTEGER,updated TEXT,access TEXT,data TEXT,thumbnail TEXT);
  CREATE TABLE IF NOT EXISTS app_versions(app TEXT,version INTEGER,spec TEXT,updated TEXT,PRIMARY KEY(app,version));
  CREATE TABLE IF NOT EXISTS app_designs(chat TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,app TEXT,version INTEGER);
  CREATE TABLE IF NOT EXISTS app_threads(id TEXT PRIMARY KEY,app TEXT,user TEXT,title TEXT,updated TEXT);
  `);
+  if (
+    !db
+      .prepare('PRAGMA table_info(frame_apps)')
+      .all()
+      .some((column) => column.name === 'thumbnail')
+  )
+    db.exec("ALTER TABLE frame_apps ADD COLUMN thumbnail TEXT DEFAULT '[]'");
   const busy = new Set<string>();
   async function exclusive<T>(id: string, job: () => Promise<T>) {
     if (busy.has(id)) throw fail('Another operation is already in progress.', 409);
@@ -71,7 +94,7 @@ export function appsApi(
       busy.delete(id);
     }
   }
-  const select = 'SELECT id,owner,project,spec,version,updated,access FROM frame_apps';
+  const select = 'SELECT id,owner,project,spec,version,updated,access,thumbnail FROM frame_apps';
   const missing = () => fail('App unavailable.', 404);
   const current = (id: string) => db.prepare(select + ' WHERE id=?').get(id) as Stored | undefined;
   function card(r: Stored, req: FastifyRequest): Card | undefined {
@@ -94,7 +117,7 @@ export function appsApi(
       id: r.id,
       name: spec.name,
       description: spec.description,
-      thumbnail: spec.pages[0],
+      thumbnail: JSON.parse(r.thumbnail),
       updated: r.updated,
       version: r.version,
       edit,
@@ -225,17 +248,7 @@ export function appsApi(
       );
       const data = await resolveData(store, runner, runner.mssql!, projectId, spec, files, old);
       // Exercise the same component tree as the browser for every page before committing.
-      for (let page = 0; page < spec.pages.length; page++)
-        renderToStaticMarkup(
-          createElement(Board, {
-            layout: spec,
-            data,
-            scope: defaults(spec),
-            page,
-            set: () => {},
-            setPage: () => {},
-          }),
-        );
+      checkPages(spec, data);
       if (preview) return { data };
       check();
       const next = input.version + 1,
@@ -244,7 +257,7 @@ export function appsApi(
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare(
-          'INSERT INTO frame_apps VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET spec=excluded.spec,version=excluded.version,updated=excluded.updated,access=excluded.access,data=excluded.data',
+          'INSERT INTO frame_apps VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET spec=excluded.spec,version=excluded.version,updated=excluded.updated,access=excluded.access,data=excluded.data,thumbnail=excluded.thumbnail',
         ).run(
           id,
           user,
@@ -254,6 +267,7 @@ export function appsApi(
           updated,
           input.id ? current(id)!.access : JSON.stringify(access),
           JSON.stringify(data),
+          JSON.stringify(thumbnail(spec, data)),
         );
         db.prepare('INSERT INTO app_versions VALUES(?,?,?,?)').run(id, next, body, updated);
         if (chat)
@@ -327,21 +341,13 @@ export function appsApi(
         files,
         view(req).data,
       );
-      for (let page = 0, layout = JSON.parse(row.spec); page < layout.pages.length; page++)
-        renderToStaticMarkup(
-          createElement(Board, {
-            layout,
-            data,
-            scope: defaults(layout),
-            page,
-            set: () => {},
-            setPage: () => {},
-          }),
-        );
+      const spec: Definition = JSON.parse(row.spec);
+      checkPages(spec, data);
       if (!get(req, id).info.refresh) throw missing();
       checkOwner(row.project, row.owner);
-      db.prepare('UPDATE frame_apps SET data=?,updated=? WHERE id=?').run(
+      db.prepare('UPDATE frame_apps SET data=?,thumbnail=?,updated=? WHERE id=?').run(
         JSON.stringify(data),
+        JSON.stringify(thumbnail(spec, data)),
         new Date().toISOString(),
         id,
       );

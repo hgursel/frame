@@ -63,7 +63,6 @@ const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const button = (name: string) => page.getByRole('button', { name, exact: true });
-const tab = (name: string) => page.getByRole('tab', { name, exact: true });
 try {
   await ctx.app.listen({ host: '127.0.0.1', port: 3197 });
   await page.goto(origin);
@@ -77,16 +76,14 @@ try {
   await expect(input).toHaveValue(/Create a Frame app/);
   await input.fill('Create a Frame app to display city headcounts from a Members file.');
   await button('Send message').click();
-  await page
-    .locator('.app-preview input[type=file]')
-    .setInputFiles(
-      {
-        name: 'members.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from('City,Employee\nNY,Anne\nLA,Paul\nLA,Alex\n'),
-      },
-      { timeout: 30000 },
-    );
+  await page.locator('.app-preview input[type=file]').setInputFiles(
+    {
+      name: 'members.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('City,Employee\nNY,Anne\nLA,Paul\nLA,Alex\n'),
+    },
+    { timeout: 30000 },
+  );
   await expect(page.getByText('3 rows ready')).toBeVisible();
   await button('Test sources and preview').click();
   await expect(page.locator('.app-tile strong')).toHaveText('3');
@@ -106,6 +103,8 @@ try {
   await expect(page.locator('.app-tile strong')).toHaveText('3');
   await button('Back to Apps').click();
   await expect(page.getByRole('link', { name: /Office mix/ })).toBeVisible();
+  await expect(page.locator('.app-thumb .bar i')).toHaveCount(2);
+  await expect(page.locator('.app-thumb .metric strong')).toHaveText('3');
   assert.deepEqual(errors, []);
 } catch (e) {
   console.error((await page.locator('body').innerText()).slice(-1300), errors);

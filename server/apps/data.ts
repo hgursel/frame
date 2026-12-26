@@ -143,6 +143,8 @@ function validate(spec: Definition, data: Tables) {
   const fields = new Map(
     Object.entries(data).map(([name, rows]) => [name, new Set(rows.flatMap(Object.keys))]),
   );
+  for (const keys of fields.values())
+    if (keys.size > 150) throw fail('Limit each source to 150 columns.');
   for (const p of spec.pages)
     for (const w of p.widgets) {
       const keys = fields.get(w.source);

@@ -22,7 +22,7 @@ export function history(s: SessionManager): Turn[] {
 }
 const analysis = z.object({
   source: z.string(),
-  filtered: z.boolean().default(false),
+  filtered: z.boolean().default(true),
   where: z.record(z.string(), z.string()).default({}),
   operation: z.enum(['sum', 'average', 'min', 'max', 'sample', 'count']),
   group: z.string().optional(),
@@ -71,7 +71,7 @@ export async function investigate(
       'Plan read-only Python analysis. Reply with a JSON array of up to 4 operations. Shape: [{"source":"table name","filtered":true,"operation":"count","group":"optional column","field":"numeric column","where":{"optional column":"exact value"},"ascending":false}]. Operations: count, sample, sum, average, min, max. Omit optional keys when unused. Use filtered by default unless asked otherwise. No code.',
       prompt,
     );
-    let results: unknown[] = [];
+    const results: unknown[] = [];
     try {
       const plans = z
         .array(analysis)
