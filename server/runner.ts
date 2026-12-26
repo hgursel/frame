@@ -1,3 +1,4 @@
+import { appPrompt } from './apps/prompt.js';
 import { McpService, McpRun } from './mcp/service.js';
 import { BrowserFiles, analyzeBrowserFiles } from './browser/files.js';
 import type { Browsers } from './browser/service.js';
@@ -747,7 +748,14 @@ export class Runner extends EventEmitter {
         artifactDir: this.store.artifacts(conversation),
         settings,
         thinkingLevel: scheduledTask ? undefined : conversation.thinkingLevel,
-        project,
+        project:
+          admin && !conversation.incognito && !excel && !scheduledTask
+            ? {
+                ...project,
+                instructions:
+                  project.instructions + appPrompt(this.store, mcp?.tools ?? [], id, prompt),
+              }
+            : project,
         prompt,
         documents,
         images,

@@ -1,3 +1,6 @@
+import { Apps } from './apps/Apps.js';
+import { Preview } from './apps/Design.js';
+import { appBlock } from '../shared/apps.js';
 import { DepartmentAdmin, DepartmentAccess } from './Departments.js';
 import { DiagnosticsPanel } from './Diagnostics.js';
 import { NewChatLogo, LogoPicker } from './WorkspaceBrand.js';
@@ -234,8 +237,27 @@ function Workspace() {
   const currentChat = useRef(chatId);
   currentChat.current = chatId;
   const [page, setPage] = useState<
-    'chat' | 'settings' | 'admin' | 'project' | 'knowledge' | 'scheduled'
-  >('chat');
+    'chat' | 'settings' | 'admin' | 'project' | 'knowledge' | 'scheduled' | 'apps'
+  >(new URLSearchParams(location.search).has('app') ? 'apps' : 'chat');
+  const [appId, setAppId] = useState(() => new URLSearchParams(location.search).get('app') || '');
+  function openApp(id: string) {
+    setAppId(id);
+    setPage('apps');
+    history.pushState(null, '', location.pathname + '?app=' + encodeURIComponent(id));
+  }
+  useEffect(() => {
+    const navigate = () => {
+      const id = new URLSearchParams(location.search).get('app');
+      setAppId(id || '');
+      setPage(id === null ? 'chat' : 'apps');
+    };
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, []);
+  useEffect(() => {
+    if (page !== 'apps' && new URLSearchParams(location.search).has('app'))
+      history.replaceState(null, '', location.pathname);
+  }, [page]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [chatFiles, setChatFiles] = useState<KnowledgeDocument[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -681,6 +703,10 @@ function Workspace() {
     setPage('chat');
     return chat.id;
   };
+  const appText =
+    user?.role === 'admin' && chatId && loadedChatId === chatId && !isIncognito && page === 'chat'
+      ? snapshot.messages.findLast((m) => m.role === 'assistant' && appBlock(m.text))?.text
+      : undefined;
   const submit = async () => {
     if (
       savingControls ||
@@ -850,6 +876,9 @@ function Workspace() {
           }}
         >
           <Logo />
+        </button>
+        <button className="apps-nav" aria-pressed={page === 'apps'} onClick={() => openApp('')}>
+          <Icon name="apps" /> Apps
         </button>
         <div className="nav-heading">
           Projects
@@ -1082,13 +1111,15 @@ function Workspace() {
             </button>
             <span className="muted">Workspace</span>
             <span className="slash">/</span>
-            {page === 'scheduled'
-              ? 'Scheduled Tasks'
-              : page === 'settings'
-                ? 'Settings'
-                : page === 'admin'
-                  ? 'Admin Settings'
-                  : project?.name || 'Getting started'}
+            {page === 'apps'
+              ? 'Apps'
+              : page === 'scheduled'
+                ? 'Scheduled Tasks'
+                : page === 'settings'
+                  ? 'Settings'
+                  : page === 'admin'
+                    ? 'Admin Settings'
+                    : project?.name || 'Getting started'}
           </div>
           {['settings', 'admin', 'project', 'scheduled'].includes(page) && (
             <button onClick={() => setPage('chat')}>Back to chat</button>
@@ -1166,7 +1197,32 @@ function Workspace() {
             </div>
           )}
         </header>
-        {page === 'settings' ? (
+        {page === 'apps' ? (
+          <Apps
+            key={appId}
+            id={appId}
+            admin={user?.role === 'admin'}
+            projects={projects}
+            open={openApp}
+            start={(projectId, chat) => {
+              if (
+                (draft || attached.length || chatImages.images.length || pending) &&
+                !window.confirm('Replace the unsent chat draft?')
+              )
+                return;
+              if (chat) setChats((prev) => [chat, ...prev]);
+              setProjectId(projectId);
+              setChatId(chat?.id ?? '');
+              setPage('chat');
+              setPanelOpen(false);
+              setAttached([]);
+              chatImages.setImages([]);
+              setPending(undefined);
+              setEditing(false);
+              setDraft(chat ? 'Update this Frame app to ' : 'Create a Frame app that ');
+            }}
+          />
+        ) : page === 'settings' ? (
           <UserSettings theme={theme} onThemeChange={setTheme} />
         ) : page === 'admin' && user?.role === 'admin' && settings ? (
           <Settings onSaved={refresh} configured={!!settings.modelId} />
@@ -1678,6 +1734,15 @@ function Workspace() {
               </div>
               {isNewChat && <NewChatLogo />}
             </div>
+            {appText && (
+              <Preview
+                key={chatId}
+                raw={appBlock(appText)!}
+                projectId={projectId}
+                chat={chatId}
+                open={openApp}
+              />
+            )}
             {panelOpen && (
               <>
                 <ConversationPanel

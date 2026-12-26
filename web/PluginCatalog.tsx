@@ -1,3 +1,4 @@
+import { RestSettings } from './apps/Design.js';
 import React, { useState } from 'react';
 import { BrowserSettings } from './Browser.js';
 import { ExcelSettings } from './ExcelSettings.js';
@@ -10,6 +11,7 @@ export function PluginCatalog({ sqlShortcut = 0 }: { sqlShortcut?: number }) {
     if (sqlShortcut) setSelected('mssql');
   }, [sqlShortcut]);
   const plugins = [
+    { id: 'rest', label: 'REST APIs', description: 'App data connections', view: <RestSettings /> },
     {
       id: 'reports',
       label: 'Reports',

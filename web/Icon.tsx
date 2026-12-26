@@ -1,5 +1,6 @@
 import React from 'react';
 const paths = {
+  apps: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   plus: 'M5 12h14M12 5v14',
   close: 'M6 6l12 12M18 6 6 18',
   up: 'M12 20V4m-7 7 7-7 7 7',

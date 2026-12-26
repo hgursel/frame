@@ -1,5 +1,9 @@
 # Development roadmap
 
+## Frame Apps (implemented)
+
+[App creation, data sources and access](APPS.md) use project chat, validated Frame components and versioned publication. Manual refresh replaces the shared cache only after all sources succeed. Check local model output, live connections and internal mail delivery separately in each deployment.
+
 ## Thinking levels (implemented)
 
 Project owners can choose a default thinking level from their assigned profile and configure MCP availability separately from the default selection. Chats inherit changes unless manually overridden. Scheduled runs keep the profile thinking default and approved lookups on available servers. Tests use local OpenAI-compatible fixtures. Check the supported values on each deployed server and model.
