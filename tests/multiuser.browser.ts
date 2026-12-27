@@ -167,6 +167,7 @@ try {
   await alice.keyboard.press('Enter');
   const menu = alice.getByRole('group', { name: 'Account menu', exact: true });
   await expect(menu.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Apps', exact: true })).toBeVisible();
   await expect(menu.getByRole('button', { name: 'Scheduled Tasks', exact: true })).toBeFocused();
   await alice.screenshot({ path: '/tmp/frame-account-menu.png' });
   const menuBox = (await menu.boundingBox())!;

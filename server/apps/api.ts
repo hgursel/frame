@@ -1,3 +1,4 @@
+import { deleteRecordsAndFiles } from '../deletion.js';
 import { randomUUID } from 'node:crypto';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -170,6 +171,13 @@ export function appsApi(
   app.get('/api/apps/:id', (req, reply) => {
     reply.header('Cache-Control', 'no-store');
     return view(req);
+  });
+  app.get('/api/admin/app-lookups/:id', (req) => {
+    const project = identify(req);
+    checkOwner(project, req.user.id);
+    return runner
+      .mcp!.context(project, true)
+      .map(({ alias, serverName, name }) => ({ alias, serverName, name }));
   });
   app.get('/api/admin/apps/:id', (req) => design(req, identify(req)));
   app.get('/api/admin/app-design/:id', (req) => {
@@ -448,6 +456,31 @@ export function appsApi(
       attachment?: z.infer<typeof exportSchema>;
     }
   >();
+  app.delete('/api/admin/apps/:id', (req) => {
+    const id = identify(req);
+    const { row } = get(req, id, true);
+    const input = z.object({ confirm: z.literal(true), version }).parse(req.body);
+    if (row.version !== input.version || busy.has(id))
+      throw fail('The app changed or is busy. Reopen Manage to delete it.', 409);
+    const files = db
+      .prepare('SELECT id FROM app_threads WHERE app=?')
+      .all(id)
+      .map((t) => 'app-sessions/' + z.uuid().parse(t.id) + '.jsonl');
+    deleteRecordsAndFiles(
+      store,
+      files,
+      () => {
+        db.prepare('DELETE FROM app_threads WHERE app=?').run(id);
+        db.prepare('DELETE FROM app_versions WHERE app=?').run(id);
+        db.prepare('DELETE FROM app_designs WHERE app=?').run(id);
+        db.prepare('DELETE FROM frame_apps WHERE id=?').run(id);
+      },
+      () => {
+        for (const [token, draft] of drafts) if (draft.app === id) drafts.delete(token);
+      },
+    );
+    return { ok: true };
+  });
   app.post('/api/apps/:id/email', (req) => {
     const v = view(req),
       { to, subject, body, attachment } = z

@@ -877,9 +877,6 @@ function Workspace() {
         >
           <Logo />
         </button>
-        <button className="apps-nav" aria-pressed={page === 'apps'} onClick={() => openApp('')}>
-          <Icon name="apps" /> Apps
-        </button>
         <div className="nav-heading">
           Projects
           <button
@@ -1063,6 +1060,9 @@ function Workspace() {
             <SidebarMenu label="Account menu" placement="above">
               <button onClick={() => setPage('scheduled')}>
                 <Icon name="clock" /> Scheduled Tasks
+              </button>
+              <button onClick={() => openApp('')}>
+                <Icon name="apps" /> Apps
               </button>
               <button onClick={() => setPage('settings')}>
                 <Icon name="settings" /> Settings

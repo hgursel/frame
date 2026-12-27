@@ -4,7 +4,7 @@ Admins can publish interactive dashboards from a project conversation. A publish
 
 ## Publish a first app
 
-1. Open **Apps → Create app**, select a project and describe your dashboard. You can also start in an existing admin chat. Use a regular conversation with a model that can return structured JSON.
+1. Open the **⋯ account menu → Apps → Create app**, select a project and describe your dashboard. You can also start in an existing admin chat. Use a regular conversation with a model that can return structured JSON.
 2. Try “Create a Frame app called Office mix from a CSV named Members with City, Team and Employee columns. Show a headcount, a bar chart by City that drills down to Team, and a directory table. Add a City filter.”
 3. Review each proposed source in the preview. Select the CSV in the preview to bind it to Members. **Test sources and preview** runs the reads and renders every page. Refine the app in the same conversation.
 4. Choose individuals, departments or everyone. Leave all unchecked to keep the app private. Allow viewers to refresh only when appropriate. **Publish app** reruns source and rendering checks and creates the first version.
@@ -17,12 +17,20 @@ Admins can publish interactive dashboards from a project conversation. A publish
 Layouts use Frame components with configurable widths, pages, filters, counts, sums, averages, minimums, maximums, bar and line charts, drill-down and sortable paginated tables. Frame validates a declarative definition and never evaluates generated browser or server code. Invalid definitions can be revised in chat. The gallery miniature illustrates the first page layout.
 
 - SQL uses the existing project MSSQL permission, database allowlist, read policy and read login. Truncated results fail the refresh.
-- MCP uses project-available admin-approved lookup tools only. Supply structured rows or JSON text within the MCP response limit. The result path can select nested arrays.
+- MCP uses project-available, admin-approved **Lookup** tools. In preview, select the lookup and review its JSON arguments. Apps read structured results or JSON text directly, without chat truncation. Leave **Result path** blank for a single list or enter a dotted path such as `data.items` to select one of several lists. Use `$` to keep a root object as a single row. Nested fields become dotted columns such as `device.name`. MCP transport limits still apply.
 - Add a fixed HTTPS GET endpoint in **Admin → Plugins → REST APIs**. Use trusted URLs, no redirects, and the separate Bearer or X-API-Key field for credentials. App definitions contain connection IDs and optional dotted JSON paths. Register a new endpoint and revise dependent apps before removing an old one.
 - Bind CSV, TSV, JSON arrays or XLSX files in preview. Use a header row, unique column names and plain values. Excel uses cached values on the active sheet. Replacements must match the fields used by the app. Only parsed rows persist. Restoring an older layout that needs a removed file source requires reintroducing that file in an edit.
 - Join sources with a left join on matching keys. The right key must be unique. Left fields win on name collisions. Each source supports up to 50,000 rows and 150 columns. Combined data, including joined rows, is limited to 8 MB. Use narrower inputs for large systems.
 
 Opening an app reads the last complete cache and resets the view. **Refresh data** runs all saved reads without model inference. A failed refresh leaves the previous cache and timestamp intact. Other open views check for new cached results on focus and periodically. These checks never query the sources. Keep the publisher account, development project and connections enabled for refresh. Deleting a development chat does not delete its publication.
+
+## Reconnect or delete
+
+Removing a server in **Admin → MCP → Delete server** removes its settings and project assignments. Review the warning before confirming. Published apps keep their last successful data and existing audience. Deleting a server does not revoke access to previously published data.
+
+To reconnect, enable a replacement lookup and make its server available in the original project. As the publisher, open **Manage → MCP connections**, choose the replacement, review arguments and result paths, then click **Test connections**. Check the row count and sample before selecting **Save as new version**. This reruns the sources and preserves sharing. If the new fields differ, edit the app in chat to update the layout.
+
+**Manage → Delete app** requires confirmation. It permanently removes the publication, versions, cached data and all users’ private Ask Frame chats for that app. The original project conversations remain.
 
 ## Ask Frame and delivery
 

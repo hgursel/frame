@@ -142,7 +142,7 @@ export function McpSettings() {
   const refresh = async (id: string) => {
     const items = await api<McpServer[]>('/admin/mcp');
     setServers(items);
-    select(items, id);
+    select(items, items.some((s) => s.id === id) ? id : (items[0]?.id ?? 'new'));
   };
   useEffect(() => {
     void refresh('microsoft-learn').catch((e) => setError(e.message));
@@ -174,6 +174,39 @@ export function McpSettings() {
             <option value="new">Add server…</option>
           </select>
         </label>
+        {server && (
+          <button
+            className="danger-button"
+            type="button"
+            onClick={() =>
+              void action(async () => {
+                const usage = await api<{ name: string; apps: number }>(
+                  '/admin/mcp/' + server.id + '/usage',
+                );
+                if (usage.name !== server.name)
+                  throw new Error('This server changed. Reload settings before deleting it.');
+                const impact = usage.apps
+                  ? 'Published apps using this server: ' + usage.apps + '. '
+                  : '';
+                if (
+                  !window.confirm(
+                    'Delete “' +
+                      server.name +
+                      '” and its saved credentials from Frame? This removes it from every project and chat. ' +
+                      impact +
+                      'Affected apps keep their last data and cannot refresh until a publisher reconnects them in Manage.',
+                  )
+                )
+                  return '';
+                await api('/admin/mcp/' + server.id, 'DELETE', { name: usage.name, confirm: true });
+                await refresh('');
+                return 'Server deleted.';
+              })
+            }
+          >
+            Delete server
+          </button>
+        )}
         <details className="mcp-config" key={selected} open={!server?.tools.length}>
           <summary>Connection settings</summary>
           <form

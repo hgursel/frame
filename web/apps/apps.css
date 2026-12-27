@@ -1,4 +1,3 @@
-.apps-nav,
 .frame-apps button,
 .app-preview button,
 .app-modal button {
@@ -10,15 +9,6 @@
   font-size: 13px;
   font-weight: 500;
 }
-.sidebar .apps-nav {
-  justify-content: flex-start;
-  flex-shrink: 0;
-  border: 0;
-  margin: 0 4px 6px;
-  padding: 10px 12px;
-  gap: 10px;
-}
-.apps-nav[aria-pressed='true'],
 .app-board nav button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--accent-soft);
@@ -428,4 +418,29 @@
   .app-board {
     padding: 12px;
   }
+}
+
+.app-lookup {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+}
+.app-lookup legend,
+.app-reconnect > summary {
+  font-weight: 600;
+}
+.app-reconnect[open] > summary {
+  margin-bottom: 12px;
+}
+.app-lookup select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.app-lookup textarea {
+  font-family: monospace;
+  font-size: 12px;
 }

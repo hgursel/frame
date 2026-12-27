@@ -2,7 +2,7 @@
 
 ## Frame Apps (implemented)
 
-[App creation, data sources and access](APPS.md) use project chat, validated Frame components and versioned publication. Manual refresh replaces the shared cache only after all sources succeed. Check local model output, live connections and internal mail delivery separately in each deployment.
+[App creation, data sources and access](APPS.md) use project chat, validated Frame components and versioned publication. Manual refresh replaces the shared cache only after all sources succeed. Publishers can test and replace MCP lookups in a new version. Confirmed app deletion removes its versions, shared data and private app chats. Check local model output, live connections and internal mail delivery separately in each deployment.
 
 ## Thinking levels (implemented)
 
@@ -85,7 +85,7 @@ Implemented: local endpoint setup, administrator sign-in, managed projects, chat
 
 - Display-name initials avatar in the sidebar; larger login wordmark without the welcome/sign-in introduction; Incognito grouped beside Files on the right. Scheduled task prompts render Markdown inside a bounded, keyboard-scrollable region.
 
-- Project list capped at four visible rows with independent scrolling; account menu for Scheduled Tasks, Settings, Admin, and Sign Out. Frame logo opens a blank chat in the current project without adding an empty history entry.
+- Project list capped at four visible rows with independent scrolling; account menu for Scheduled Tasks, Apps, Settings, Admin, and Sign Out. Frame logo opens a blank chat in the current project without adding an empty history entry.
 - Sidebar project/conversation action menus with confirmed deletion and scoped file/database cleanup; conversation deletion preserves shared knowledge.
 - Centered empty-chat composer, green first name in the greeting, context controls beneath the composer, and friendly tool labels.
 - Automatic SQL CSV exports appear only through their query result’s download link; conversation file cards show other deliverables, including ordinary CSV reports. Existing exports are retained and filtered by persisted SQL operation IDs.

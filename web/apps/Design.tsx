@@ -1,3 +1,4 @@
+import { LookupFields, applyLookups, type Settings } from './Lookups.js';
 import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Board } from '../../shared/AppBoard.js';
@@ -195,6 +196,7 @@ export function Preview({
   chat: string;
   open: (id: string) => void;
 }) {
+  const [lookups, changeLookups] = useState<Settings>({});
   const [closed, close] = useState(false),
     [old, design] = useState<Design | null>(),
     [access, share] = useState<Audience>({
@@ -225,6 +227,7 @@ export function Preview({
   }, [chat]);
   useEffect(() => {
     close(false);
+    changeLookups({});
     load(undefined);
     tab(0);
     warn('');
@@ -241,6 +244,13 @@ export function Preview({
   } catch {}
   const data = raw === preview?.raw ? preview.data : undefined;
   const spec = parsed?.data;
+  let reviewed = spec;
+  try {
+    if (spec) reviewed = applyLookups(spec, lookups);
+  } catch {
+    // The arguments may be incomplete while typing. Test shows the specific error.
+    reviewed = undefined;
+  }
   async function run(publish: boolean) {
     if (!spec) return;
     work(true);
@@ -249,7 +259,15 @@ export function Preview({
       const result = await api<{ data: Tables; id: string }>(
         '/admin/apps/' + (publish ? 'publish' : 'preview'),
         'POST',
-        { spec, access, projectId, chat, id: old?.id, version: old?.version ?? 0, files },
+        {
+          spec: applyLookups(spec, lookups),
+          access,
+          projectId,
+          chat,
+          id: old?.id,
+          version: old?.version ?? 0,
+          files,
+        },
       );
       if (publish) open(result.id);
       else {
@@ -283,8 +301,25 @@ export function Preview({
           <p>{spec.description}</p>
           <details open={!data}>
             <summary>Review sources · {spec.sources.length}</summary>
-            <pre>{JSON.stringify(spec.sources, null, 2)}</pre>
+            <pre>
+              {reviewed
+                ? JSON.stringify(reviewed.sources, null, 2)
+                : 'Check lookup arguments for valid JSON.'}
+            </pre>
           </details>
+          {spec.sources.some((s) => s.type === 'mcp') && (
+            <LookupFields
+              projectId={projectId}
+              spec={spec}
+              settings={lookups}
+              disabled={busy}
+              onChange={(s) => {
+                changeLookups(s);
+                load(undefined);
+                warn('');
+              }}
+            />
+          )}
           {spec.sources
             .filter((s) => s.type === 'file')
             .map((s) => (
