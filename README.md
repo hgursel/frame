@@ -22,7 +22,7 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 
 ## Features
 
-- **[Frame Apps](docs/APPS.md)** lets admins build interactive dashboards in project chat, test data sources, and publish to users or departments. Viewers can explore the latest shared data, ask private questions, export PDF, Excel or CSV, and review internal email before sending.
+- **[Frame Apps](docs/APPS.md)** lets admins build interactive dashboards in project chat, test data sources, and publish to users or departments. Open **Apps** from the bottom-left **⋯ account menu**. Publishers can reconnect MCP lookups or delete an app in **Manage**. Viewers can explore the latest shared data, ask private questions, export PDF, Excel or CSV, and review internal email before sending.
 
 ### Company knowledge that grows with your work
 
@@ -162,7 +162,7 @@ Install or update the managed Python environment under **Admin → Skills → Do
 3. In **Project settings → Plugins → MCP servers**, check **Available** for Microsoft Learn. Check **On by default** to start project chats with it enabled, or turn it on for one chat from the **+** menu. Ask a project chat to look up a Microsoft product setting and cite the relevant Learn article. Scheduled tasks can use the project’s approved lookup tools. Interactive actions require confirmation of the displayed arguments.
 4. For another server, select **Add server**. Choose **Streamable HTTP** for an endpoint accessible from Frame, or **Local process (stdio)** for an installed executable. Supply local arguments one per line. For a package outside the system runtime paths, enter its dedicated read-only installation directory. Frame starts the executable directly in a fresh bubblewrap workspace for each run. Its temporary files are removed when the run ends.
 
-For **Streamable HTTP**, leave **Authentication** set to **None** for public servers. For a protected endpoint, use HTTPS and choose **Bearer token** (enter only the token) or **API key in custom header** (enter the server’s header name, such as `X-API-Key`, and the raw key). Click **Save server**, then **Test saved connection**. Frame uses the same server credential for discovery, chats and scheduled lookups.
+For **Streamable HTTP**, leave **Authentication** set to **None** for public servers. For a protected endpoint, use HTTPS and choose **Bearer token** (enter only the token) or **API key in custom header** (enter the server’s header name, such as `X-API-Key`, and the raw key). Click **Save server**, then **Test saved connection**. Frame uses the same server credential for discovery, chats, scheduled lookups and apps. **Delete server** removes the connection after confirmation. Published apps retain their last successful data until the publisher [reconnects or deletes the app](docs/APPS.md#reconnect-or-delete).
 
 Leave the key blank to keep it when editing the same connection. Select **None** and save to remove it. Changing the URL, authentication method or header requires a new key entry. Adding, replacing or removing a credential resets tool permissions. Test the connection and review tools again before use. Frame stores keys in its [local database](docs/OPERATIONS.md#data-and-execution) and omits them from settings responses.
 

@@ -1,3 +1,4 @@
+import { openAccountPage } from './navigation.js';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,12 +9,43 @@ const { createApp } = await import(new URL('../dist/server/app.js', import.meta.
 const model = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
+  if (req.url?.startsWith('/mcp')) {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    const m = JSON.parse(body);
+    if (m.id === undefined) {
+      res.writeHead(202).end();
+      return;
+    }
+    const result =
+      m.method === 'initialize'
+        ? {
+            protocolVersion: m.params.protocolVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: 'Inventory', version: '1' },
+          }
+        : m.method === 'tools/list'
+          ? { tools: [{ name: 'computers', inputSchema: { type: 'object' } }] }
+          : {
+              content: [],
+              structuredContent: { result: [{ Name: req.url === '/mcp1' ? 'Old PC' : 'New PC' }] },
+            };
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+    return;
+  }
   const content =
     '\x60\x60\x60frame-app\n' +
     JSON.stringify({
       name: 'Office mix',
       description: 'Headcount by city',
-      sources: [{ type: 'file', name: 'Members' }],
+      sources: [
+        { type: 'file', name: 'Members' },
+        { type: 'mcp', name: 'Computers', alias: 'choose' },
+      ],
       filters: [{ field: 'City' }],
       pages: [
         {
@@ -69,7 +101,17 @@ try {
   await page.getByLabel('Setup token').fill('org-setup');
   await page.getByLabel('Password').fill('department-ui-test');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await button('Apps').click();
+  await expect(button('Apps')).toHaveCount(0);
+  await openAccountPage(page, 'Apps');
+  const mcp = ctx.runner.mcp;
+  const project = ctx.store.projects()[0];
+  for (const n of [1, 2]) {
+    const target = 'http://127.0.0.1:' + (model.address() as any).port + '/mcp' + n;
+    const { id } = mcp.save({ name: 'Inventory ' + n, enabled: true, kind: 'http', target });
+    const found = await mcp.test(id);
+    mcp.review(id, { ...found.tools[0], mode: 'lookup' });
+    mcp.select(project.id, id, true, false);
+  }
   await button('Create app').click();
   await page.getByRole('dialog').getByText('Arena', { exact: true }).click();
   const input = page.getByLabel('Message Frame');
@@ -85,6 +127,7 @@ try {
     { timeout: 30000 },
   );
   await expect(page.getByText('3 rows ready')).toBeVisible();
+  await page.getByLabel('MCP lookup').selectOption({ label: 'Inventory 1 · computers' });
   await button('Test sources and preview').click();
   await expect(page.locator('.app-tile strong')).toHaveText('3');
   await button('Publish app').click();
@@ -105,6 +148,37 @@ try {
   await expect(page.getByRole('link', { name: /Office mix/ })).toBeVisible();
   await expect(page.locator('.app-thumb .bar i')).toHaveCount(2);
   await expect(page.locator('.app-thumb .metric strong')).toHaveText('3');
+  await openAccountPage(page, 'Admin');
+  await page.getByRole('tab', { name: 'MCP', exact: true }).click();
+  await page.locator('.mcp-settings select').first().selectOption({ label: 'Inventory 1' });
+  let warning = '';
+  page.once('dialog', async (d) => {
+    warning = d.message();
+    await d.accept();
+  });
+  await button('Delete server').click();
+  await expect(page.getByText('Server deleted.')).toBeVisible();
+  assert.match(warning, /Published apps using this server: 1/);
+  await openAccountPage(page, 'Apps');
+  await page.getByRole('link', { name: /Office mix/ }).click();
+  await button('Refresh data').click();
+  await expect(page.locator('.app-view [role=alert]')).toContainText('lookup is unavailable');
+  await expect(page.locator('.app-tile strong')).toHaveText('3');
+  await button('Manage').click();
+  await page.getByText('MCP connections', { exact: true }).click();
+  await page.getByLabel('MCP lookup').selectOption({ label: 'Inventory 2 · computers' });
+  await button('Test connections').click();
+  await expect(page.getByRole('dialog')).toContainText('New PC');
+  await button('Save as new version').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button('Manage').click();
+  await expect(page.getByRole('dialog')).toContainText('v2');
+  page.once('dialog', (d) => d.dismiss());
+  await button('Delete app').click();
+  await expect(button('Delete app')).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await button('Delete app').click();
+  await expect(page.getByText('Create your first app')).toBeVisible();
   assert.deepEqual(errors, []);
 } catch (e) {
   console.error((await page.locator('body').innerText()).slice(-1300), errors);

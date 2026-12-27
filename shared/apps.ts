@@ -26,7 +26,8 @@ const feed = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('mcp'),
     name: key,
-    alias: label,
+    // A draft may need its lookup selected in preview. Publication still requires a live approved alias.
+    alias: z.string().trim().max(120).default(''),
     args: z.record(z.string(), z.unknown()).default({}),
     path: z.string().max(300).default(''),
   }),

@@ -93,6 +93,17 @@ function sameEndpoint(a: Settings, b: Settings) {
     JSON.stringify(a.args) === JSON.stringify(b.args)
   );
 }
+function toolAlias(id: string, name: string) {
+  return (
+    'mcp_' +
+    createHash('sha256')
+      .update(JSON.stringify([id, name]))
+      .digest('hex')
+      .slice(0, 12) +
+    '_' +
+    name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 45)
+  );
+}
 export class McpService {
   constructor(
     readonly store: Store,
@@ -108,16 +119,17 @@ export class McpService {
         .get()
     )
       store.db.exec('ALTER TABLE project_mcp ADD COLUMN defaultEnabled INTEGER NOT NULL DEFAULT 1');
-    store.db.prepare('INSERT OR IGNORE INTO mcp_servers(id,config) VALUES (?,?)').run(
-      'microsoft-learn',
-      JSON.stringify({
-        name: 'Microsoft Learn',
-        kind: 'http',
-        target: 'https://learn.microsoft.com/api/mcp',
-        args: [],
-        enabled: false,
-      }),
-    );
+    if (!store.meta('mcp:learn-removed'))
+      store.db.prepare('INSERT OR IGNORE INTO mcp_servers(id,config) VALUES (?,?)').run(
+        'microsoft-learn',
+        JSON.stringify({
+          name: 'Microsoft Learn',
+          kind: 'http',
+          target: 'https://learn.microsoft.com/api/mcp',
+          args: [],
+          enabled: false,
+        }),
+      );
   }
   list(): McpServer[] {
     return this.store.db
@@ -170,6 +182,40 @@ export class McpService {
         .run(JSON.stringify(value), Number(changed || !sameAuth(prior, value)), prior.id);
     }
     return { id: serverId };
+  }
+  usage(id: string) {
+    const server = this.get(id);
+    const aliases = server.tools.map((t) => toolAlias(id, t.name));
+    const apps = this.store.db
+      .prepare(
+        `SELECT count(*) AS n FROM frame_apps
+      WHERE EXISTS (SELECT 1 FROM json_each(frame_apps.spec,'$.sources') src
+        WHERE json_extract(src.value,'$.type')='mcp'
+          AND json_extract(src.value,'$.alias') IN (SELECT value FROM json_each(?)))`,
+      )
+      .get(JSON.stringify(aliases));
+    return { name: server.name, apps: Number(apps?.n ?? 0) };
+  }
+  remove(id: string, name: string) {
+    if (this.get(id).name !== name) throw unavailable();
+    const db = this.store.db;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (id === 'microsoft-learn') this.store.setMeta('mcp:learn-removed', '1');
+      // Keep explicit empty overrides. Null would silently re-enable other defaults.
+      db.prepare(
+        `UPDATE conversations SET mcpServers=(
+        SELECT json_group_array(value) FROM json_each(conversations.mcpServers) WHERE value<>?
+      ) WHERE mcpServers IS NOT NULL AND EXISTS (
+        SELECT 1 FROM json_each(conversations.mcpServers) WHERE value=?)`,
+      ).run(id, id);
+      db.prepare('DELETE FROM mcp_servers WHERE id=?').run(id);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    return { ok: true };
   }
   hidden() {
     return [
@@ -231,14 +277,7 @@ export class McpService {
             ...t,
             serverId: s.id,
             serverName: s.name,
-            alias:
-              'mcp_' +
-              createHash('sha256')
-                .update(JSON.stringify([s.id, t.name]))
-                .digest('hex')
-                .slice(0, 12) +
-              '_' +
-              t.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 45),
+            alias: toolAlias(s.id, t.name),
           })),
       );
   }
@@ -320,6 +359,22 @@ export class McpRun {
     runId: string,
     deadline?: RunDeadline,
   ) {
+    return formatMcpResult(await this.call(input, { questions, conversationId, runId, deadline }));
+  }
+  // Apps need complete tabular data, never a shortened excerpt intended for a chat prompt.
+  async lookup(alias: string, args: Record<string, unknown>) {
+    if (!this.scheduled) throw unavailable();
+    return this.call({ alias, args });
+  }
+  private async call(
+    input: unknown,
+    interactive?: {
+      questions: Questions;
+      conversationId: string;
+      runId: string;
+      deadline?: RunDeadline;
+    },
+  ) {
     const { alias, args } = z
       .object({ alias: z.string(), args: z.record(z.string(), z.unknown()) })
       .parse(input);
@@ -354,6 +409,8 @@ export class McpRun {
     };
     await refresh();
     if (offered.mode === 'confirm') {
+      if (!interactive) throw unavailable();
+      const { questions, conversationId, runId, deadline } = interactive;
       const question = `Allow ${server.name} to run ${offered.name}?`;
       const display = JSON.stringify(args, null, 2);
       if (display.length > 128_000) throw new Error('Arguments exceed the approval display limit.');
@@ -391,7 +448,8 @@ export class McpRun {
       signal: this.signal,
       timeout: 60_000,
     });
-    return formatMcpResult(result);
+    verify();
+    return result;
   }
 }
 

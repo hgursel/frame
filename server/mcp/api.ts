@@ -6,6 +6,11 @@ export function mcpApi(app: FastifyInstance, mcp: McpService) {
   app.get('/api/admin/mcp', () => mcp.list());
   app.post('/api/admin/mcp', (req) => mcp.save(req.body));
   type Server = { Params: { server: string } };
+  app.get<Server>('/api/admin/mcp/:server/usage', (req) => mcp.usage(req.params.server));
+  app.delete<Server>('/api/admin/mcp/:server', (req) => {
+    const { name } = z.object({ name: z.string(), confirm: z.literal(true) }).parse(req.body);
+    return mcp.remove(req.params.server, name);
+  });
   app.put<Server>('/api/admin/mcp/:server', (req) => mcp.save(req.body, req.params.server));
   app.post<Server>('/api/admin/mcp/:server/test', async (req) => {
     try {

@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { LookupError, readMcp } from './mcp.js';
 import { z } from 'zod';
 import { rowsSchema, type Definition, type Tables, type Row } from '../../shared/apps.js';
 import { classify, commandSchema } from '../plugins/mssql/policy.js';
 import type { MssqlPlugin } from '../plugins/mssql/service.js';
 import type { Runner } from '../runner.js';
-import { McpRun } from '../mcp/service.js';
 import type { Store } from '../store.js';
 export const fail = (message: string, statusCode = 400) =>
   Object.assign(new Error(message), { statusCode });
@@ -85,24 +84,9 @@ export async function resolveData(
         case 'rest':
           output = extract(await rest(store, s.connection, signal), s.path);
           break;
-        case 'mcp': {
-          const run = new McpRun(runner.mcp!, project, true, signal);
-          try {
-            const result = JSON.parse(
-              await run.invoke(
-                { alias: s.alias, args: s.args },
-                runner.questions,
-                '',
-                randomUUID(),
-              ),
-            );
-            if (result.isError || result.truncated) throw fail('Incomplete MCP response.');
-            output = extract(result.structuredContent ?? JSON.parse(result.content[0]), s.path);
-          } finally {
-            await run.close();
-          }
+        case 'mcp':
+          output = await readMcp(runner.mcp!, project, s, signal);
           break;
-        }
         case 'join': {
           const lookup = new Map<unknown, Row>();
           for (const row of data[s.right]) {
@@ -125,7 +109,14 @@ export async function resolveData(
       if (rows.some((r) => !Object.keys(r).length || Object.keys(r).length > 150))
         throw fail('Invalid row.');
       data[s.name] = rows;
-    } catch {
+    } catch (error) {
+      if (s.type === 'mcp') {
+        const reason =
+          error instanceof LookupError
+            ? error.message
+            : 'Expected JSON records with up to 150 columns and 16,000 characters per cell. Check the result path.';
+        throw fail('Could not load “' + s.name + '”. ' + reason + ' No shared data changed.', 422);
+      }
       throw fail(
         'Could not load “' +
           s.name +

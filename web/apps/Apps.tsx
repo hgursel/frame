@@ -1,3 +1,4 @@
+import { Reconnect } from './Lookups.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../Icon.js';
@@ -329,6 +330,15 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
               >
                 Edit app in chat
               </button>
+              {design.spec.sources.some((s) => s.type === 'mcp') && (
+                <Reconnect
+                  design={design}
+                  saved={(v) => {
+                    show(v);
+                    close();
+                  }}
+                />
+              )}
               <Sharing access={design.access} set={(access) => edit({ ...design, access })} />
               <button
                 disabled={busy}
@@ -393,6 +403,26 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
                   )}
                 </div>
               ))}
+              <button
+                className="danger-button"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    if (
+                      !window.confirm(
+                        'Permanently delete “' +
+                          design.spec.name +
+                          '” for everyone? All versions, shared data and private Ask Frame chats will be deleted. Project conversations will remain. This cannot be undone.',
+                      )
+                    )
+                      return;
+                    await api(admin, 'DELETE', { version: design.version, confirm: true });
+                    open('');
+                  })
+                }
+              >
+                Delete app
+              </button>
             </div>
           ) : (
             <Delivery

@@ -87,26 +87,10 @@ export function deleteWorkspaceData(
   ]);
   if (conversationId) paths.push(`projects/${projectId}/outputs/${conversationId}`);
   else paths.push(`projects/${projectId}`);
-  // Move files aside before the transaction; restore them on failure. A durable journal covers restart.
-  const trash = checkedParent(store, 'deleted/placeholder');
-  mkdirSync(path.dirname(trash), { recursive: true, mode: 0o700 });
-  const key = `deletion:${randomUUID()}`;
-  const journal: Journal = {
-    committed: false,
-    moves: paths.map((from, i) => ({ from, to: `deleted/${key.slice(9)}-${i}` })),
-  };
-  for (const move of journal.moves) checkedParent(store, move.from);
-  store.setMeta(key, JSON.stringify(journal));
-  try {
-    for (const move of journal.moves) {
-      try {
-        renameSync(checkedParent(store, move.from), checkedParent(store, move.to));
-      } catch (error: any) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-    }
-    store.db.exec('BEGIN IMMEDIATE');
-    try {
+  deleteRecordsAndFiles(
+    store,
+    paths,
+    () => {
       for (const c of conversations) {
         store.db
           .prepare(
@@ -119,6 +103,7 @@ export function deleteWorkspaceData(
         store.db.prepare('DELETE FROM mssql_operations WHERE conversationId=?').run(c.id);
         store.db.prepare('DELETE FROM runs WHERE conversationId=?').run(c.id);
         store.db.prepare('DELETE FROM email_drafts WHERE conversationId=?').run(c.id);
+        store.db.prepare('DELETE FROM meta WHERE key=?').run(`apps-chat:${c.id}`);
         store.db.prepare('DELETE FROM meta WHERE key=?').run(`metrics:${c.id}`);
         store.db.prepare('DELETE FROM meta WHERE key=?').run(`memory:${c.id}`);
         store.db
@@ -175,6 +160,42 @@ export function deleteWorkspaceData(
           store.setMeta('maintenance-settings', JSON.stringify(value));
         }
       }
+    },
+    () => {
+      // Tell open event streams to close before their next snapshot reads deleted metadata.
+      for (const c of conversations) runner.emit(c.id);
+    },
+  );
+  return { ok: true };
+}
+
+export function deleteRecordsAndFiles(
+  store: Store,
+  paths: string[],
+  remove: () => void,
+  afterCommit?: () => void,
+) {
+  // Move files aside before the transaction; restore them on failure. A durable journal covers restart.
+  const trash = checkedParent(store, 'deleted/placeholder');
+  mkdirSync(path.dirname(trash), { recursive: true, mode: 0o700 });
+  const key = `deletion:${randomUUID()}`;
+  const journal: Journal = {
+    committed: false,
+    moves: paths.map((from, i) => ({ from, to: `deleted/${key.slice(9)}-${i}` })),
+  };
+  for (const move of journal.moves) checkedParent(store, move.from);
+  store.setMeta(key, JSON.stringify(journal));
+  try {
+    for (const move of journal.moves) {
+      try {
+        renameSync(checkedParent(store, move.from), checkedParent(store, move.to));
+      } catch (error: any) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      remove();
       store.setMeta(key, JSON.stringify({ ...journal, committed: true }));
       store.db.exec('COMMIT');
       journal.committed = true;
@@ -186,8 +207,7 @@ export function deleteWorkspaceData(
     recover(store, key, journal);
     throw error;
   }
-  // Tell open event streams to close before their next snapshot reads deleted metadata.
-  for (const c of conversations) runner.emit(c.id);
+  afterCommit?.();
   try {
     recover(store, key, journal);
   } catch {
@@ -196,5 +216,4 @@ export function deleteWorkspaceData(
       409,
     );
   }
-  return { ok: true };
 }
