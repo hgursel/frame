@@ -245,6 +245,12 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
       work(false);
     }
   }
+  function editInChat() {
+    return run(async () => {
+      const chat = await api<Conversation>(admin + '/edit', 'POST', {});
+      start(chat.projectId, chat);
+    });
+  }
   function refresh(files: Tables = {}) {
     void run(async () => {
       const v = await api<View>(base + '/refresh', 'POST', { files });
@@ -298,7 +304,16 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
           <Icon name="wide" />
         </button>
       </div>
-      {error && !modal && <p role="alert">{error}</p>}
+      {error && !modal && (
+        <div className="app-row">
+          <p role="alert">{error}</p>
+          {view.edit && (
+            <button disabled={busy} onClick={editInChat}>
+              Open builder to repair
+            </button>
+          )}
+        </div>
+      )}
       <div className="app-body">
         <Board
           data={view.data}
@@ -318,16 +333,7 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
           {modal === 'manage' && design ? (
             <div className="app-form">
               <h2>Manage app · v{view.version}</h2>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    const c = await api<Conversation>(admin + '/edit', 'POST', {});
-                    start(c.projectId, c);
-                  })
-                }
-              >
+              <button className="primary" disabled={busy} onClick={editInChat}>
                 Edit app in chat
               </button>
               {design.spec.sources.some((s) => s.type === 'mcp') && (

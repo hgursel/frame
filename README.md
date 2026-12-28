@@ -22,7 +22,7 @@ _The running Frame interface with fictional demonstration content. [Screenshot d
 
 ## Features
 
-- **[Frame Apps](docs/APPS.md)** lets admins build interactive dashboards in project chat, test data sources, and publish to users or departments. Open **Apps** from the bottom-left **⋯ account menu**. Publishers can reconnect MCP lookups or delete an app in **Manage**. Viewers can explore the latest shared data, ask private questions, export PDF, Excel or CSV, and review internal email before sending.
+- **[Frame Apps](docs/APPS.md)** lets admins build interactive dashboards in project chat and publish to users or departments. The builder uses approved project MCP lookups, tests drafts and can repair lookup errors. Edit reopens the dashboard beside its development conversation. Open **Apps** from the bottom-left **⋯ account menu**. Publishers can reconnect MCP lookups or delete an app in **Manage**. Viewers can explore the latest shared data, ask private questions, export PDF, Excel or CSV, and review internal email before sending.
 
 ### Company knowledge that grows with your work
 

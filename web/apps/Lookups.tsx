@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import type { Definition, Design, Tables, View } from '../../shared/apps.js';
 
-type Lookup = { alias: string; name: string; serverName: string };
+export type Lookup = { alias: string; name: string; serverName: string };
 type Binding = { alias: string; path: string; args: string };
 export type Settings = Record<string, Binding>;
 export function applyLookups(spec: Definition, settings: Settings): Definition {
@@ -27,12 +27,14 @@ export function LookupFields({
   spec,
   settings,
   onChange,
+  onLoaded,
   disabled,
 }: {
   projectId: string;
   spec: Definition;
   settings: Settings;
   onChange: (s: Settings) => void;
+  onLoaded?: (tools: Lookup[]) => void;
   disabled: boolean;
 }) {
   const [options, list] = useState<Lookup[]>(),
@@ -41,7 +43,10 @@ export function LookupFields({
     let live = true;
     void api<Lookup[]>('/admin/app-lookups/' + projectId)
       .then((tools) => {
-        if (live) list(tools);
+        if (live) {
+          list(tools);
+          onLoaded?.(tools);
+        }
       })
       .catch((e) => {
         if (live) warn(e.message);
@@ -49,7 +54,7 @@ export function LookupFields({
     return () => {
       live = false;
     };
-  }, [projectId]);
+  }, [projectId, onLoaded]);
   if (error) return <p role="alert">{error}</p>;
   if (!options) return <small>Loading project lookups…</small>;
   if (!options.length)

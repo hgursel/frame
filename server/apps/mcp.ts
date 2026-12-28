@@ -1,5 +1,5 @@
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { Definition, Row } from '../../shared/apps.js';
+import type { Definition, Row, Tables } from '../../shared/apps.js';
 import { McpRun, type McpService } from '../mcp/service.js';
 
 type Source = Extract<Definition['sources'][number], { type: 'mcp' }>;
@@ -83,7 +83,12 @@ function rowsAt(value: unknown, path: string): unknown[] {
     if (lists.length) {
       // A single record can itself have a field like tags: ["managed"].
       const list = lists[0];
-      if (list.length && !list.some(record) && Object.keys(value).length > 1) return [value];
+      const root = value;
+      const envelope = ['items', 'ids', 'results', 'resources', 'data', 'result', 'value'].some(
+        (k) => root[k] === list,
+      );
+      if (!envelope && list.length && !list.some(record) && Object.keys(value).length > 1)
+        return [value];
       return list;
     }
     for (const key of ['result', 'data', 'results', 'items']) {
@@ -126,11 +131,36 @@ export function mcpRows(result: RecordValue, path: string) {
     throw new LookupError('The lookup returned more than 50,000 rows. Narrow the query.');
   return rows.map(flatten);
 }
+function nextCursor(value: unknown, path: string) {
+  for (const k of path.split('.')) {
+    if (!record(value) || !Object.hasOwn(value, k)) return undefined;
+    value = value[k];
+  }
+  if (value == null || value === '') return undefined;
+  if (typeof value !== 'string' && typeof value !== 'number')
+    throw new LookupError('Expected a text or numeric page cursor.');
+  return value;
+}
+
+export type Inspection = { columns?: string[]; lists?: string[] };
+function inspectLists(value: unknown, depth = 0, prefix = '', lists: string[] = []): string[] {
+  if (depth > 5 || lists.length >= 15) return lists;
+  if (Array.isArray(value)) lists.push(prefix || '$');
+  else if (record(value))
+    for (const [k, v] of Object.entries(value)) {
+      inspectLists(v, depth + 1, prefix ? prefix + '.' + k : k, lists);
+      if (lists.length >= 15) break;
+    }
+  return lists;
+}
 export async function readMcp(
   service: McpService,
   project: string,
   s: Source,
   signal: AbortSignal,
+  tables: Tables = {},
+  sources: Definition['sources'] = [],
+  inspect?: Inspection,
 ) {
   const run = new McpRun(service, project, true, signal);
   try {
@@ -138,8 +168,83 @@ export async function readMcp(
       throw new LookupError(
         'The saved lookup is unavailable. Check project availability and the Lookup permission in Admin → MCP, or select a replacement lookup.',
       );
-    const result = await run.lookup(s.alias, s.args);
-    return mcpRows(result, s.path);
+    const { batch, pagination, fields } = s;
+    let batches: unknown[][] = [[]];
+    if (batch) {
+      const upstream = sources.find((t) => t.name === batch.source);
+      const server = (alias: string) => run.tools.find((t) => t.alias === alias)?.serverId;
+      if (
+        !Object.hasOwn(tables, batch.source) ||
+        upstream?.type !== 'mcp' ||
+        server(upstream.alias) !== server(s.alias)
+      )
+        throw new LookupError('Batch IDs must come from an earlier lookup on the same server.');
+      const ids = [...new Set(tables[batch.source].map((r) => r[batch.field]))];
+      if (
+        ids.some((v) => typeof v !== 'string' && typeof v !== 'number') ||
+        batch.argument === pagination?.argument
+      )
+        throw new LookupError('Check the batch ID field and argument.');
+      batches = [];
+      for (let i = 0; i < ids.length; i += batch.size) batches.push(ids.slice(i, i + batch.size));
+    }
+    const output: Row[] = [];
+    let calls = 0,
+      bytes = 0;
+    for (const ids of batches) {
+      const args = { ...s.args };
+      if (batch) args[batch.argument] = ids;
+      const seen = new Set<unknown>();
+      let previousPage: string | undefined;
+      while (true) {
+        if (++calls > 50)
+          throw new LookupError('More than 50 calls needed for this source. Narrow the lookup.');
+        if (pagination) {
+          const current = args[pagination.argument];
+          if (seen.has(current)) throw new LookupError('The server repeated a page cursor.');
+          seen.add(current);
+        }
+        const raw = payload(await run.lookup(s.alias, args));
+        if (inspect) inspect.lists = inspectLists(raw);
+        const items = rowsAt(raw, s.path);
+        if (output.length + items.length > 50000)
+          throw new LookupError('The lookup returned more than 50,000 rows. Narrow the query.');
+        if (pagination && items.length) {
+          const page = JSON.stringify(items);
+          if (page === previousPage)
+            throw new LookupError('The server repeated a page. Check the pagination argument.');
+          previousPage = page;
+        }
+        const rows = items.map(flatten);
+        const columns = new Set(rows.flatMap(Object.keys));
+        if (inspect && rows.length) inspect.columns = [...columns].slice(0, 150);
+        if (fields && rows.length && Object.values(fields).some((k) => !columns.has(k)))
+          throw new LookupError('A mapped column was not found. Check the lookup fields.');
+        for (const row of rows) {
+          const selected = fields
+            ? Object.fromEntries(
+                Object.entries(fields).map(([name, key]) => [name, row[key] ?? null]),
+              )
+            : row;
+          if ((bytes += Buffer.byteLength(JSON.stringify(selected))) > 8000000)
+            throw new LookupError('Lookup exceeds 8 MB. Select fewer columns or narrow the query.');
+          output.push(selected);
+        }
+        if (!pagination) break;
+        if ('next' in pagination) {
+          const cursor = nextCursor(raw, pagination.next);
+          if (cursor === undefined) break;
+          args[pagination.argument] = cursor;
+        } else {
+          if (rows.length < pagination.size) break;
+          const current = args[pagination.argument];
+          if (typeof current !== 'number' || !Number.isSafeInteger(current))
+            throw new LookupError('Supply a numeric starting page or offset.');
+          args[pagination.argument] = current + pagination.step;
+        }
+      }
+    }
+    return output;
   } catch (error) {
     if (error instanceof LookupError) throw error;
     if (signal.aborted)

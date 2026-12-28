@@ -310,7 +310,7 @@ export async function createApp(options: {
   browserApi(app, browser, runner, origin);
   emailApi(app, email);
   scheduledApi(app, scheduled);
-  appsApi(app, runner, python.executable, email, options.generator);
+  appsApi(app, runner, python.executable, email, options.generator, backgroundGenerator);
   app.get('/api/auth/status', async () => ({
     setupRequired: !store.db.prepare('SELECT id FROM users LIMIT 1').get(),
   }));
@@ -586,9 +586,10 @@ export async function createApp(options: {
     { bodyLimit: 12 * 1024 * 1024 },
     async (request, reply) => {
       const id = conversationId(request.params.id);
-      const { requestId, text, documentIds, images, browserDevice, placement } = z
+      const { requestId, text, documentIds, images, browserDevice, placement, appBuilder } = z
         .object({
           requestId: uuid,
+          appBuilder: z.boolean().optional(),
           browserDevice: uuid.optional(),
           placement: placementSchema.optional(),
           text: z.string().trim().max(32000),
@@ -653,6 +654,8 @@ export async function createApp(options: {
           'prompt',
           recalled.reference,
           images,
+          undefined,
+          appBuilder,
         );
         if (!store.conversation(id)?.incognito) maintenance.methods.used(recalled.ids);
         return reply.code(202).send(started);

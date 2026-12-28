@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
 const { createApp } = await import(new URL('../dist/server/app.js', import.meta.url).href);
+let proposedAlias = 'choose';
+let toolsOffered: string[] = [];
+let repairs = 0;
 const model = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
@@ -37,6 +40,27 @@ const model = createServer(async (req, res) => {
       .end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
     return;
   }
+  const request = JSON.parse(body);
+  if (!request.stream) {
+    const input = JSON.parse(request.messages[1].content);
+    const selected = input.options.find((t: any) => t.server === 'Inventory 1');
+    repairs++;
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: JSON.stringify({ alias: selected.alias, args: {}, path: 'result' }),
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      }),
+    );
+    return;
+  }
+  toolsOffered = request.tools?.map((t: any) => t.function.name) ?? [];
   const content =
     '\x60\x60\x60frame-app\n' +
     JSON.stringify({
@@ -44,7 +68,7 @@ const model = createServer(async (req, res) => {
       description: 'Headcount by city',
       sources: [
         { type: 'file', name: 'Members' },
-        { type: 'mcp', name: 'Computers', alias: 'choose' },
+        { type: 'mcp', name: 'Computers', alias: proposedAlias },
       ],
       filters: [{ field: 'City' }],
       pages: [
@@ -116,7 +140,7 @@ try {
   await page.getByRole('dialog').getByText('Arena', { exact: true }).click();
   const input = page.getByLabel('Message Frame');
   await expect(input).toHaveValue(/Create a Frame app/);
-  await input.fill('Create a Frame app to display city headcounts from a Members file.');
+  await input.fill('Display city headcounts from a Members file and computers from Inventory 1.');
   await button('Send message').click();
   await page.locator('.app-preview input[type=file]').setInputFiles(
     {
@@ -127,9 +151,15 @@ try {
     { timeout: 30000 },
   );
   await expect(page.getByText('3 rows ready')).toBeVisible();
-  await page.getByLabel('MCP lookup').selectOption({ label: 'Inventory 1 · computers' });
+  const tools = mcp.context(project.id, true);
+  assert.equal(tools.length, 2);
+  assert.ok(tools.every((t: any) => toolsOffered.includes(t.alias)));
+  await expect(page.getByLabel('MCP lookup')).toBeHidden();
   await button('Test sources and preview').click();
   await expect(page.locator('.app-tile strong')).toHaveText('3');
+  await expect(page.getByText(/Frame repaired the lookup/)).toBeVisible();
+  assert.equal(repairs, 1);
+  proposedAlias = tools.find((t: any) => t.serverName === 'Inventory 1').alias;
   await button('Publish app').click();
   await expect(button('Refresh data')).toBeVisible();
   const url = page.url();
@@ -140,8 +170,21 @@ try {
   await expect(button('New chat')).toBeVisible();
   await button('Close').click();
   await button('Manage').click();
-  await expect(button('Edit app in chat')).toBeVisible();
-  await button('Close dialog').click();
+  await button('Edit app in chat').click();
+  await expect(page.locator('.app-preview')).toContainText('Published data');
+  await expect(page.locator('.app-preview')).toContainText('Computers');
+  await expect(page.locator('.app-preview .app-tile strong')).toHaveText('3');
+  await expect(page.locator('.conversation-inner')).toContainText('city headcounts');
+  await input.fill('Keep the layout and verify the inventory again.');
+  await button('Send message').click();
+  await expect(button('Publish new version')).toBeVisible({ timeout: 30000 });
+  await button('Publish new version').click();
+  await expect(button('Refresh data')).toBeVisible();
+  await button('Manage').click();
+  await button('Edit app in chat').click();
+  await expect(page.locator('.conversation-inner')).toContainText('verify the inventory again');
+  await expect(page.locator('.app-preview')).toContainText('v2');
+  await button('View app').click();
   await page.reload();
   await expect(page.locator('.app-tile strong')).toHaveText('3');
   await button('Back to Apps').click();
@@ -172,7 +215,7 @@ try {
   await button('Save as new version').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await button('Manage').click();
-  await expect(page.getByRole('dialog')).toContainText('v2');
+  await expect(page.getByRole('dialog')).toContainText('v3');
   page.once('dialog', (d) => d.dismiss());
   await button('Delete app').click();
   await expect(button('Delete app')).toBeVisible();

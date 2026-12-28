@@ -9,6 +9,7 @@ const cell = z.union([z.string().max(16000), z.number().finite(), z.boolean(), z
 export const rowsSchema = z.array(z.record(key, cell)).max(50000);
 export type Row = z.infer<typeof rowsSchema>[number];
 export type Tables = Record<string, Row[]>;
+const argument = key.refine((v) => /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(v));
 const feed = z.discriminatedUnion('type', [
   z.object({ type: z.literal('file'), name: key }),
   z.object({
@@ -29,6 +30,22 @@ const feed = z.discriminatedUnion('type', [
     // A draft may need its lookup selected in preview. Publication still requires a live approved alias.
     alias: z.string().trim().max(120).default(''),
     args: z.record(z.string(), z.unknown()).default({}),
+    pagination: z
+      .union([
+        z.object({ argument, next: z.string().min(1).max(300) }).strict(),
+        z
+          .object({
+            argument,
+            size: z.number().int().min(1).max(50000),
+            step: z.number().int().positive(),
+          })
+          .strict(),
+      ])
+      .optional(),
+    batch: z
+      .object({ source: key, field: key, argument, size: z.number().int().min(1).max(1000) })
+      .optional(),
+    fields: z.record(key, key).optional(),
     path: z.string().max(300).default(''),
   }),
   z.object({ type: z.literal('join'), name: key, left: key, right: key, on: key, foreign: key }),

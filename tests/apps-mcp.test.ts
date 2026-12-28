@@ -50,7 +50,20 @@ test('MCP rows support structured, nested and multi-part JSON and reject ambiguo
 });
 
 test('Apps load complete MCP results, keep cached data on deletion and rebind explicitly', async (t) => {
-  const f = await appFixture('apps-mcp');
+  const prompts: string[] = [];
+  const f = await appFixture('apps-mcp', {
+    generator: {
+      async complete(req) {
+        prompts.push(req.prompt);
+        const { source } = JSON.parse(req.prompt);
+        return JSON.stringify({
+          alias: source.alias,
+          path: 'data.items',
+          fields: { Computer: 'Name' },
+        });
+      },
+    },
+  });
   t.after(() => f.cleanup());
   await f.signIn();
   const { db } = f.store,
@@ -101,6 +114,20 @@ test('Apps load complete MCP results, keep cached data on deletion and rebind ex
         : req.url === '/one'
           ? { structuredContent: { data: { items: records } }, content: [] }
           : { content: [{ type: 'text', text: JSON.stringify({ items: records.slice(0, 5) }) }] };
+      const { cursor, ids, page, mode } = msg.params.arguments;
+      if (mode === 'ids')
+        result = {
+          content: [],
+          structuredContent: { items: cursor ? [3] : [1, 2], next: cursor ? null : 'next' },
+        };
+      if (mode === 'bad') result = { content: [], structuredContent: { items: [1], next: 'same' } };
+      if (mode === 'batch')
+        result = { content: [], structuredContent: { items: ids.map((n: number) => records[n]) } };
+      if (mode === 'paged')
+        result = {
+          content: [],
+          structuredContent: { items: records.slice(page * 2, Math.min(3, page * 2 + 2)) },
+        };
     }
     res
       .writeHead(200, { 'content-type': 'application/json' })
@@ -165,6 +192,57 @@ test('Apps load complete MCP results, keep cached data on deletion and rebind ex
       ],
     },
   };
+  const build = (sources: unknown[]) =>
+    f.auth('/admin/apps/build', 'POST', { ...payload, spec: { ...payload.spec, sources } });
+  const source = payload.spec.sources[0];
+  const paged = await build([
+    {
+      ...source,
+      args: { mode: 'paged', page: 0 },
+      pagination: { argument: 'page', size: 2, step: 1 },
+    },
+  ]);
+  assert.equal(paged.statusCode, 200, paged.body);
+  assert.equal(paged.json().data.Computers.length, 3);
+  const ids = {
+    ...source,
+    name: 'IDs',
+    args: { mode: 'ids' },
+    pagination: { argument: 'cursor', next: 'next' },
+  };
+  const details = {
+    ...source,
+    args: { mode: 'batch' },
+    batch: { source: 'IDs', argument: 'ids', size: 2, field: 'value' },
+    fields: { Host: 'Name' },
+  };
+  const combined = await build([ids, details]);
+  assert.equal(combined.statusCode, 200, combined.body);
+  assert.deepEqual(combined.json().data.Computers, [
+    { Host: 'Computer 1' },
+    { Host: 'Computer 2' },
+    { Host: 'Computer 3' },
+  ]);
+  const loop = await f.auth('/admin/apps/preview', 'POST', {
+    ...payload,
+    spec: { ...payload.spec, sources: [{ ...ids, name: 'Computers', args: { mode: 'bad' } }] },
+  });
+  assert.equal(loop.statusCode, 422);
+  assert.match(loop.body, /repeated a page/);
+  assert.equal(prompts.length, 0);
+  const fixed = await build([{ ...source, path: 'missing' }]);
+  assert.equal(fixed.statusCode, 200);
+  assert.equal(fixed.json().repaired, true);
+  assert.deepEqual(fixed.json().data.Computers[0], { Computer: 'Computer 0' });
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /data.items/);
+  assert.ok(
+    !prompts[0].includes(secret) &&
+      !prompts[0].includes('Computer 0') &&
+      !prompts[0].includes('modify'),
+  );
+  assert.deepEqual((await f.auth('/admin/app-design/' + chat.id)).json().draft, fixed.json().spec);
+  assert.deepEqual((await f.auth('/apps')).json(), []);
   const preview = await f.auth('/admin/apps/preview', 'POST', payload);
   assert.equal(preview.statusCode, 200, preview.statusCode !== 200 ? preview.body : '');
   assert.equal(preview.json().data.Computers.length, 1250);
@@ -173,6 +251,9 @@ test('Apps load complete MCP results, keep cached data on deletion and rebind ex
   const app = '/apps/' + id,
     server = '/admin/mcp/' + original;
   const refresh = () => f.auth(app + '/refresh', 'POST', {});
+  assert.equal((await f.auth('/admin/app-design/' + chat.id)).json().draft, undefined);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await f.auth('/admin' + app + '/edit', 'POST', {})).json().id, chat.id);
   const cached = await refresh();
   assert.equal(cached.json().data.Computers.length, 1250);
   rejected = true;
@@ -204,6 +285,7 @@ test('Apps load complete MCP results, keep cached data on deletion and rebind ex
   assert.match(unavailable.body, /lookup is unavailable/);
   assert.equal(toolCalls, before);
   assert.deepEqual((await f.auth(app)).json(), cached.json());
+  assert.equal(prompts.length, 1, 'Published refresh must not call the model');
   const replacement = { ...payload, id, version: 1 };
   replacement.spec.sources[0].alias = (await getTools())[0].alias;
   const check = await f.auth('/admin/apps/preview', 'POST', replacement);

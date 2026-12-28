@@ -239,6 +239,8 @@ function Workspace() {
   const [page, setPage] = useState<
     'chat' | 'settings' | 'admin' | 'project' | 'knowledge' | 'scheduled' | 'apps'
   >(new URLSearchParams(location.search).has('app') ? 'apps' : 'chat');
+  const [builderProject, setBuilderProject] = useState('');
+  const [turn, setTurn] = useState<{ chat: string; from: number; id: string }>();
   const [appId, setAppId] = useState(() => new URLSearchParams(location.search).get('app') || '');
   function openApp(id: string) {
     setAppId(id);
@@ -703,10 +705,33 @@ function Workspace() {
     setPage('chat');
     return chat.id;
   };
-  const appText =
-    user?.role === 'admin' && chatId && loadedChatId === chatId && !isIncognito && page === 'chat'
-      ? snapshot.messages.findLast((m) => m.role === 'assistant' && appBlock(m.text))?.text
+  const builderReady =
+    user?.role === 'admin' &&
+    !!chatId &&
+    loadedChatId === chatId &&
+    !isIncognito &&
+    page === 'chat';
+  const builderMode =
+    (builderReady && snapshot.appBuilder) ||
+    (!chatId && builderProject === projectId && !!projectId);
+  const appIndex = builderReady
+    ? snapshot.messages.findLastIndex((m) => m.role === 'assistant' && appBlock(m.text))
+    : -1;
+  const appText = appIndex >= 0 ? appBlock(snapshot.messages[appIndex].text) : undefined;
+  const freshTurn =
+    builderMode &&
+    turn?.chat === chatId &&
+    appIndex >= turn.from &&
+    !snapshot.running &&
+    !snapshot.error
+      ? turn.id
       : undefined;
+  useEffect(() => {
+    if (page !== 'chat' || chatId !== turn?.chat) setTurn(undefined);
+  }, [page, chatId]);
+  useEffect(() => {
+    if (chatId || page !== 'chat' || builderProject !== projectId) setBuilderProject('');
+  }, [page, projectId, chatId]);
   const submit = async () => {
     if (
       savingControls ||
@@ -732,10 +757,12 @@ function Workspace() {
         documentIds: attached,
         images: chatImages.images,
       };
+      setTurn({ chat: id, from: chatId === id ? snapshot.messages.length : 0, id: request.id });
       setPending(request);
       await api(`/conversations/${id}/messages`, 'POST', {
         ...target,
         requestId: request.id,
+        appBuilder: !chatId && builderProject === projectId,
         text: request.text,
         documentIds: request.documentIds,
         images: request.images.map(({ name: _, ...image }) => image),
@@ -1210,7 +1237,14 @@ function Workspace() {
                 !window.confirm('Replace the unsent chat draft?')
               )
                 return;
-              if (chat) setChats((prev) => [chat, ...prev]);
+              setTurn(undefined);
+              setBuilderProject(chat ? '' : projectId);
+              if (chat) {
+                setChats((prev) => [chat, ...prev.filter((c) => c.id !== chat.id)]);
+                void api<ChatSnapshot>('/conversations/' + chat.id)
+                  .then((s) => applySnapshot(chat.id, s))
+                  .catch((e) => setError(e.message));
+              }
               setProjectId(projectId);
               setChatId(chat?.id ?? '');
               setPage('chat');
@@ -1219,7 +1253,7 @@ function Workspace() {
               chatImages.setImages([]);
               setPending(undefined);
               setEditing(false);
-              setDraft(chat ? 'Update this Frame app to ' : 'Create a Frame app that ');
+              setDraft(chat ? '' : 'Create a Frame app that ');
             }}
           />
         ) : page === 'settings' ? (
@@ -1289,7 +1323,17 @@ function Workspace() {
                   {isNewChat && (
                     <div className="welcome">
                       <h1>
-                        Hi <span>{nameParts[0]}</span>
+                        {builderMode ? (
+                          chatId ? (
+                            'Edit your app'
+                          ) : (
+                            'Build an app'
+                          )
+                        ) : (
+                          <>
+                            Hi <span>{nameParts[0]}</span>
+                          </>
+                        )}
                       </h1>
                       {!settings?.modelId && user?.role === 'admin' && (
                         <button className="setup-link" onClick={() => setPage('admin')}>
@@ -1482,7 +1526,11 @@ function Workspace() {
                     rows={1}
                     readOnly={restoring}
                     aria-label="Message Frame"
-                    placeholder="Ask Frame anything about your work…"
+                    placeholder={
+                      builderMode
+                        ? 'Describe your app or ask for a change…'
+                        : 'Ask Frame anything about your work…'
+                    }
                     value={draft}
                     maxLength={32000}
                     onChange={(e) => {
@@ -1584,7 +1632,7 @@ function Workspace() {
                       >
                         <Icon name="saved" /> Prompt templates
                       </button>
-                      {!isIncognito && (
+                      {!isIncognito && !builderMode && (
                         <ChatMcp
                           servers={servers}
                           selection={selection}
@@ -1666,9 +1714,18 @@ function Workspace() {
                       </span>
                     )}
                     {!isIncognito && !!servers.length && (
-                      <span className="mcp-count" title="Change servers in the + menu">
+                      <span
+                        className="mcp-count"
+                        title={
+                          builderMode
+                            ? 'App builder uses approved project lookups'
+                            : 'Change servers in the + menu'
+                        }
+                      >
                         <Icon name="plug" size={14} /> MCP ·{' '}
-                        {activeMcpServers(servers, selection).length || 'Off'}
+                        {builderMode
+                          ? 'Project lookups'
+                          : activeMcpServers(servers, selection).length || 'Off'}
                       </span>
                     )}
                     {snapshot.running ? (
@@ -1734,10 +1791,13 @@ function Workspace() {
               </div>
               {isNewChat && <NewChatLogo />}
             </div>
-            {appText && (
+            {builderReady && (builderMode || appText) && (
               <Preview
                 key={chatId}
-                raw={appBlock(appText)!}
+                raw={appText}
+                turn={freshTurn}
+                running={snapshot.running}
+                consume={() => setTurn(undefined)}
                 projectId={projectId}
                 chat={chatId}
                 open={openApp}
