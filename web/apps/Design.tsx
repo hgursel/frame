@@ -1,9 +1,9 @@
 import { LookupFields, applyLookups, type Settings, type Lookup } from './Lookups.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { Board } from '../../shared/AppBoard.js';
+import { Surface } from './Surface.js';
 import {
-  definition,
+  parseDesign,
   defaults,
   type Tables,
   type Audience,
@@ -204,6 +204,7 @@ export function Preview({
   chat: string;
   open: (id: string) => void;
 }) {
+  const [ready, markReady] = useState(false);
   const [tools, list] = useState<Lookup[]>();
   const [old, design] = useState<Design | null>();
   const [spec, select] = useState<Definition>();
@@ -227,6 +228,7 @@ export function Preview({
   const generation = useRef(0);
   function show(next: Definition) {
     generation.current++;
+    markReady(false);
     changeLookups({});
     select(next);
     test(undefined);
@@ -239,10 +241,10 @@ export function Preview({
   }
   function parse(text: string) {
     try {
-      return definition.parse(JSON.parse(text));
+      return parseDesign(text);
     } catch {
       warn(
-        'Frame returned an incomplete app definition. Ask it to regenerate the complete design in chat.',
+        'Frame returned an incomplete app. Ask it for a complete JSON manifest, a line containing --- and a JavaScript body that returns HTML.',
       );
     }
   }
@@ -292,19 +294,21 @@ export function Preview({
     report('');
     if (!publish) test(undefined);
     try {
-      const result = await api<{ data: Tables; id: string; spec: Definition; repaired: boolean }>(
-        '/admin/apps/' + (publish ? 'publish' : 'build'),
-        'POST',
-        {
-          spec: applyLookups(next, settings),
-          access,
-          projectId,
-          chat,
-          id: old?.id,
-          version: old?.version ?? 0,
-          files,
-        },
-      );
+      const result = await api<{
+        data: Tables;
+        id: string;
+        spec: Definition;
+        repaired: boolean;
+        codeRepaired?: boolean;
+      }>('/admin/apps/' + (publish ? 'publish' : 'build'), 'POST', {
+        spec: applyLookups(next, settings),
+        access,
+        projectId,
+        chat,
+        id: old?.id,
+        version: old?.version ?? 0,
+        files,
+      });
       if (key !== generation.current) return;
       if (publish) {
         open(result.id);
@@ -314,9 +318,11 @@ export function Preview({
       remember(result.spec);
       test(result.data);
       report(
-        result.repaired
-          ? 'Frame repaired the lookup and verified the result. Review the new source settings before publishing.'
-          : 'All sources and pages passed. Review the data before publishing.',
+        result.codeRepaired
+          ? 'Frame repaired the application code and retested it. Review the preview before publishing.'
+          : result.repaired
+            ? 'Frame repaired the lookup and verified the result. Review the new source settings before publishing.'
+            : 'All sources and pages passed. Review the data before publishing.',
       );
     } catch (e) {
       if (key === generation.current) warn((e as Error).message);
@@ -399,7 +405,15 @@ export function Preview({
             })}
           </div>
           {data && (
-            <Board layout={spec} data={data} scope={scope} set={set} page={page} setPage={tab} />
+            <Surface
+              onReady={markReady}
+              layout={spec}
+              data={data}
+              scope={scope}
+              set={set}
+              page={page}
+              setPage={tab}
+            />
           )}
           <details>
             <summary>Source settings · {spec.sources.length}</summary>
@@ -424,6 +438,16 @@ export function Preview({
                 : 'Check lookup arguments for valid JSON.'}
             </pre>
           </details>
+          {spec.program && (
+            <details>
+              <summary>Application code</summary>
+              <small>
+                Viewers can inspect this code. Keep credentials and private source details out of
+                it.
+              </small>
+              <pre>{spec.program}</pre>
+            </details>
+          )}
           <fieldset className="app-files" disabled={disabled}>
             {spec.sources
               .filter((s) => s.type === 'file')
@@ -454,7 +478,11 @@ export function Preview({
               ) : (
                 <Sharing access={access} set={share} />
               )}
-              <button className="primary" disabled={disabled} onClick={() => run(spec, true)}>
+              <button
+                className="primary"
+                disabled={disabled || (!!spec.program && !ready)}
+                onClick={() => run(spec, true)}
+              >
                 {old ? 'Publish new version' : 'Publish app'}
               </button>
             </>

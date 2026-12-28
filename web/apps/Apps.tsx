@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../Icon.js';
 import type { Project, Conversation } from '../../shared/types.js';
-import { Board } from '../../shared/AppBoard.js';
+import { Surface } from './Surface.js';
 import { defaults, type Card, type View, type Design, type Tables } from '../../shared/apps.js';
 import { Sharing, Upload } from './Design.js';
 import { Ask, Delivery, summary } from './Tools.js';
@@ -16,7 +16,9 @@ function Thumbnail({ card }: { card: Card }) {
         {card.thumbnail.map((w, i) => (
           <div className={'mini ' + w.kind} key={i}>
             <b>{w.title}</b>
-            {w.kind === 'metric' ? (
+            {w.kind === 'custom' ? (
+              <p>{w.label}</p>
+            ) : w.kind === 'metric' ? (
               <strong>{w.label}</strong>
             ) : w.kind === 'table' ? (
               <>
@@ -141,7 +143,7 @@ export function Apps(props: Props) {
           <h2>{admin ? 'Create your first app' : 'No apps shared yet'}</h2>
           <p>
             {admin
-              ? 'Choose a project and describe the dashboard you want in chat.'
+              ? 'Choose a project and describe the app you want in chat.'
               : 'Apps shared with you or your department will appear here.'}
           </p>
         </div>
@@ -192,6 +194,8 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
   const [design, edit] = useState<Design>(),
     [files, upload] = useState<Tables>({});
   const ref = useRef<HTMLDivElement>(null);
+  const [appReady, markReady] = useState(false);
+  const [appText, setAppText] = useState('');
   const base = '/apps/' + view.id,
     admin = '/admin' + base;
   useEffect(() => {
@@ -281,13 +285,31 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
             Manage
           </button>
         )}
-        {view.refresh && (
+        {view.refresh && (!view.layout.program || Object.keys(view.data).length > 0) && (
           <button disabled={busy} onClick={() => refresh()}>
             {busy ? 'Working…' : 'Refresh data'}
           </button>
         )}
+        {view.layout.program && (
+          <button
+            disabled={!appReady}
+            onClick={() => ref.current?.querySelector('iframe')?.contentWindow?.print()}
+          >
+            Print layout
+          </button>
+        )}
         <button onClick={() => dialog('export')}>Export</button>
-        <button onClick={() => email(summary(view, scope))}>Email</button>
+        <button
+          onClick={() =>
+            email(
+              [summary(view, scope), view.layout.program ? appText : '']
+                .filter(Boolean)
+                .join('\n\n'),
+            )
+          }
+        >
+          Email
+        </button>
         <button className="primary" aria-pressed={ask} onClick={() => toggle(!ask)}>
           Ask Frame
         </button>
@@ -315,7 +337,9 @@ function Viewer({ view, show, open, start }: Props & { view: View; show: (v: Vie
         </div>
       )}
       <div className="app-body">
-        <Board
+        <Surface
+          onText={setAppText}
+          onReady={markReady}
           data={view.data}
           layout={view.layout}
           scope={scope}

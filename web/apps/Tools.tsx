@@ -266,9 +266,15 @@ export function Delivery({
               {isMail ? 'Attachment' : 'Format'}
               <select value={format} onChange={(e) => choose(e.target.value)}>
                 {isMail && <option value="">No attachment</option>}
-                <option value="pdf">Dashboard · PDF</option>
-                <option value="xlsx">Filtered data · Excel</option>
-                <option value="csv">Filtered table · CSV</option>
+                <option value="pdf">
+                  {view.layout.program ? 'Current view · text PDF' : 'Dashboard · PDF'}
+                </option>
+                {Object.keys(view.data).length > 0 && (
+                  <>
+                    <option value="xlsx">Filtered data · Excel</option>
+                    <option value="csv">Filtered table · CSV</option>
+                  </>
+                )}
               </select>
             </label>
             {format === 'csv' && (

@@ -115,6 +115,10 @@ def pdf(req, buf):
             blocks.append(PageBreak())
         blocks.append(text(req["name"]+" / "+page["title"],"Heading1"))
         blocks.append(text(req["filters"]))
+        for line in page.get("narrative", "").splitlines():
+            if line.strip():
+                blocks.append(text(line))
+                blocks.append(Spacer(1, 6))
         for w in page["widgets"]:
             blocks.append(text(w["title"],"Heading2"))
             if w["kind"] == "metric":

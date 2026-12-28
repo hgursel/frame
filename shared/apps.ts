@@ -62,25 +62,41 @@ const widget = z.object({
   drill: key.optional(),
   format: z.enum(['number', 'usd', 'percent']).default('number'),
 });
-export const definition = z.object({
-  name: label,
-  description: z.string().max(400).default(''),
-  sources: z.array(feed).min(1).max(12),
-  pages: z
-    .array(z.object({ title: label, widgets: z.array(widget).min(1).max(24) }))
-    .min(1)
-    .max(8),
-  filters: z
-    .array(z.object({ field: key, initial: z.string().max(300).default('') }))
-    .max(12)
-    .default([]),
-});
+export const definition = z
+  .object({
+    name: label,
+    description: z.string().max(400).default(''),
+    sources: z.array(feed).max(12).default([]),
+    program: z.string().trim().min(1).max(80000).optional(),
+    pages: z
+      .array(z.object({ title: label, widgets: z.array(widget).min(1).max(24) }))
+      .max(8)
+      .default([]),
+    filters: z
+      .array(z.object({ field: key, initial: z.string().max(300).default('') }))
+      .max(12)
+      .default([]),
+  })
+  .refine(
+    (s) => (s.program ? !s.pages.length : !!s.pages.length && !!s.sources.length),
+    'Supply either a custom program or dashboard pages with sources.',
+  );
+
+// Separate the manifest from unescaped program text so the model can write normal JS.
+export function parseDesign(raw: string) {
+  const boundary = /^---[ \t]*\r?$/m.exec(raw);
+  if (!boundary) return definition.parse(JSON.parse(raw));
+  const manifest = JSON.parse(raw.slice(0, boundary.index));
+  return definition.parse({ ...manifest, program: raw.slice(boundary.index + boundary[0].length) });
+}
 export type Definition = z.infer<typeof definition>;
 export type Layout = Omit<Definition, 'sources'>;
 export type Widget = z.infer<typeof widget>;
 export const scopeSchema = z.object({
   filters: z.record(key, z.string().max(16000)),
   search: z.string().max(300),
+  // Transient app state is used to reproduce a requested report. Never store it in the shared dataset.
+  state: z.string().max(32000).optional(),
 });
 export type Scope = z.infer<typeof scopeSchema>;
 export const audience = z.object({
@@ -98,7 +114,7 @@ export type Card = {
   updated: string;
   edit: boolean;
   refresh: boolean;
-  thumbnail: { title: string; kind: Widget['kind']; values: number[]; label: string }[];
+  thumbnail: { title: string; kind: Widget['kind'] | 'custom'; values: number[]; label: string }[];
 };
 export type View = Card & { layout: Layout; data: Tables };
 export type Design = {
@@ -179,7 +195,16 @@ export function display(n: number, w: Widget) {
         : {}),
   });
 }
-export function thumbnail(layout: Layout, tables: Tables): Card['thumbnail'] {
+export function thumbnail(layout: Layout, tables: Tables, preview?: string): Card['thumbnail'] {
+  if (layout.program)
+    return [
+      {
+        kind: 'custom',
+        title: layout.name,
+        label: preview?.slice(0, 180) || layout.description,
+        values: [],
+      },
+    ];
   const scope = defaults(layout),
     data = filtered(tables, scope);
   return layout.pages[0].widgets.slice(0, 6).map((w) => {
