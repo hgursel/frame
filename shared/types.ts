@@ -62,6 +62,7 @@ export interface DisplayMessage {
   chart?: ChartRef;
 }
 export interface ChatSnapshot {
+  appBuilder?: boolean;
   browser?: import('./browser.js').BrowserState;
   scheduled?: import('./scheduled.js').ScheduledTask[];
   emails?: import('./email.js').EmailDraft[];

@@ -1,5 +1,5 @@
-import { LookupFields, applyLookups, type Settings } from './Lookups.js';
-import React, { useEffect, useState } from 'react';
+import { LookupFields, applyLookups, type Settings, type Lookup } from './Lookups.js';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Board } from '../../shared/AppBoard.js';
 import {
@@ -8,6 +8,8 @@ import {
   type Tables,
   type Audience,
   type Design,
+  type Definition,
+  type View,
   type Row,
   type Scope,
 } from '../../shared/apps.js';
@@ -187,80 +189,114 @@ export function Upload({ name, save }: { name: string; save: (rows: Row[]) => vo
 }
 export function Preview({
   raw,
+  turn,
+  running,
+  consume,
   projectId,
   chat,
   open,
 }: {
-  raw: string;
+  raw?: string;
+  turn?: string;
+  running: boolean;
+  consume: () => void;
   projectId: string;
   chat: string;
   open: (id: string) => void;
 }) {
+  const [tools, list] = useState<Lookup[]>();
+  const [old, design] = useState<Design | null>();
+  const [spec, select] = useState<Definition>();
+  const [saved, remember] = useState<Definition>();
+  const [published, cache] = useState<View>();
+  const [tested, test] = useState<Tables>();
+  const [files, upload] = useState<Tables>({});
   const [lookups, changeLookups] = useState<Settings>({});
+  const [access, share] = useState<Audience>({
+    everyone: false,
+    departments: [],
+    users: [],
+    refresh: false,
+  });
+  const [page, tab] = useState(0);
+  const [scope, set] = useState<Scope>({ search: '', filters: {} });
   const [closed, close] = useState(false),
-    [old, design] = useState<Design | null>(),
-    [access, share] = useState<Audience>({
-      everyone: false,
-      departments: [],
-      users: [],
-      refresh: false,
-    });
-  const [files, upload] = useState<Tables>({}),
-    [preview, load] = useState<{ raw: string; data: Tables }>(),
-    [scope, set] = useState<Scope>({ search: '', filters: {} }),
-    [page, tab] = useState(0);
-  const [busy, work] = useState(false),
-    [error, warn] = useState('');
+    [busy, work] = useState(''),
+    [error, warn] = useState(''),
+    [note, report] = useState('');
+  const generation = useRef(0);
+  function show(next: Definition) {
+    generation.current++;
+    changeLookups({});
+    select(next);
+    test(undefined);
+    work('');
+    warn('');
+    report('');
+    tab(0);
+    set(defaults(next));
+    close(false);
+  }
+  function parse(text: string) {
+    try {
+      return definition.parse(JSON.parse(text));
+    } catch {
+      warn(
+        'Frame returned an incomplete app definition. Ask it to regenerate the complete design in chat.',
+      );
+    }
+  }
   useEffect(() => {
     let live = true;
-    void api<{ design: Design | null }>('/admin/app-design/' + chat)
-      .then(({ design: d }) => {
-        if (live) {
-          design(d);
-          if (d) share(d.access);
-        }
-      })
-      .catch((e) => warn(e.message));
+    void (async () => {
+      const result = await api<{ design: Design | null; draft?: Definition }>(
+        '/admin/app-design/' + chat,
+      );
+      const d = result.design;
+      const v = d ? await api<View>('/apps/' + d.id) : undefined;
+      if (!live) return;
+      if (v && v.version !== d?.version)
+        throw new Error('The app changed. Reopen Edit to continue.');
+      if (d) share(d.access);
+      cache(v);
+      remember(result.draft);
+      const next = d?.spec ?? result.draft ?? (raw && !running ? parse(raw) : undefined);
+      if (next) show(next);
+      design(d);
+    })().catch((e) => {
+      if (live) warn(e.message);
+    });
     return () => {
       live = false;
+      generation.current++;
     };
   }, [chat]);
   useEffect(() => {
-    close(false);
-    changeLookups({});
-    load(undefined);
-    tab(0);
-    warn('');
-  }, [raw]);
-  if (closed)
-    return (
-      <button className="app-reopen" onClick={() => close(false)}>
-        Preview app
-      </button>
+    if (old === undefined || !turn || !raw || running) return;
+    consume();
+    const next = parse(raw);
+    if (!next) return;
+    show(next);
+    const missing = next.sources.some(
+      (s) =>
+        s.type === 'file' &&
+        !files[s.name] &&
+        !old?.spec.sources.some((o) => o.type === 'file' && o.name === s.name),
     );
-  let parsed;
-  try {
-    parsed = definition.safeParse(JSON.parse(raw));
-  } catch {}
-  const data = raw === preview?.raw ? preview.data : undefined;
-  const spec = parsed?.data;
-  let reviewed = spec;
-  try {
-    if (spec) reviewed = applyLookups(spec, lookups);
-  } catch {
-    // The arguments may be incomplete while typing. Test shows the specific error.
-    reviewed = undefined;
-  }
-  async function run(publish: boolean) {
-    if (!spec) return;
-    work(true);
+    if (!missing) void run(next, false, {});
+  }, [old, turn, raw, running]);
+  async function run(next: Definition, publish: boolean, settings: Settings = lookups) {
+    const key = ++generation.current;
+    work(publish ? 'Publishing…' : 'Testing sources and checking the layout…');
     warn('');
+    report('');
+    if (!publish) test(undefined);
     try {
-      const result = await api<{ data: Tables; id: string }>(
-        '/admin/apps/' + (publish ? 'publish' : 'preview'),
+      const result = await api<{ data: Tables; id: string; spec: Definition; repaired: boolean }>(
+        '/admin/apps/' + (publish ? 'publish' : 'build'),
         'POST',
         {
-          spec: applyLookups(spec, lookups),
+          spec: applyLookups(next, settings),
           access,
           projectId,
           chat,
@@ -269,91 +305,162 @@ export function Preview({
           files,
         },
       );
-      if (publish) open(result.id);
-      else {
-        load({ raw, data: result.data });
-        set(defaults(spec));
-        tab(0);
+      if (key !== generation.current) return;
+      if (publish) {
+        open(result.id);
+        return;
       }
+      show(result.spec);
+      remember(result.spec);
+      test(result.data);
+      report(
+        result.repaired
+          ? 'Frame repaired the lookup and verified the result. Review the new source settings before publishing.'
+          : 'All sources and pages passed. Review the data before publishing.',
+      );
     } catch (e) {
-      warn((e as Error).message);
+      if (key === generation.current) warn((e as Error).message);
     } finally {
-      work(false);
+      if (key === generation.current) work('');
     }
   }
+  if (closed)
+    return (
+      <button className="app-reopen" onClick={() => close(false)}>
+        Preview app
+      </button>
+    );
+  const current =
+    !!old && spec === old.spec && !Object.keys(lookups).length && !Object.keys(files).length;
+  const data = tested ?? (current ? published?.data : undefined);
+  const disabled = !!busy || running || old === undefined;
+  const mcp = spec?.sources.some((s) => s.type === 'mcp');
+  let reviewed = spec;
+  try {
+    if (spec) reviewed = applyLookups(spec, lookups);
+  } catch {
+    reviewed = undefined;
+  }
   return (
-    <div className="app-preview app-form">
+    <aside className="app-preview app-form" aria-label="App builder">
       <div className="app-row">
-        <small>APP PREVIEW {old ? '· Editing v' + old.version : '· Draft'}</small>
+        <small>APP BUILDER {old ? '· v' + old.version : ''}</small>
         <span className="app-spacer" />
+        {old && <button onClick={() => open(old.id)}>View app</button>}
         <button onClick={() => close(true)}>Close</button>
       </div>
       {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">{busy}</p>}
       {!spec ? (
-        <p role="alert">
-          Ask Frame to repair the app definition.{' '}
-          {parsed?.error?.issues.map((i) => i.path.join('.') + ' ' + i.message).join(', ') ||
-            'Invalid JSON.'}
+        <p>
+          {running
+            ? 'Frame is working on your app…'
+            : old === undefined
+              ? 'Opening your workspace…'
+              : 'Describe the app in chat. Frame will check its sources and show the dashboard here.'}
         </p>
       ) : (
         <>
           <h2>{spec.name}</h2>
-          <p>{spec.description}</p>
-          <details open={!data}>
-            <summary>Review sources · {spec.sources.length}</summary>
+          {spec.description && <p>{spec.description}</p>}
+          {current && !tested && (
+            <small>
+              Published data · {new Date(published!.updated).toLocaleString()} · Describe your
+              changes in chat.
+            </small>
+          )}
+          {current && saved && !tested && (
+            <button disabled={disabled} onClick={() => show(saved)}>
+              Resume saved draft
+            </button>
+          )}
+          {note && (
+            <p className="app-test-note" role="status">
+              {note}
+            </p>
+          )}
+          <div className="app-source-status">
+            {(reviewed ?? spec).sources.map((s, i) => {
+              const tool = s.type === 'mcp' ? tools?.find((t) => t.alias === s.alias) : undefined;
+              return (
+                <div key={i}>
+                  <strong>{s.name}</strong> ·{' '}
+                  {s.type === 'mcp' && tools
+                    ? tool
+                      ? tool.serverName + ' / ' + tool.name
+                      : 'Lookup unavailable'
+                    : s.type.toUpperCase()}{' '}
+                  ·{' '}
+                  {data?.[s.name]
+                    ? data[s.name].length.toLocaleString() + ' rows'
+                    : 'Awaiting test'}
+                </div>
+              );
+            })}
+          </div>
+          {data && (
+            <Board layout={spec} data={data} scope={scope} set={set} page={page} setPage={tab} />
+          )}
+          <details>
+            <summary>Source settings · {spec.sources.length}</summary>
+            {mcp && (
+              <LookupFields
+                projectId={projectId}
+                spec={spec}
+                settings={lookups}
+                onLoaded={list}
+                disabled={disabled}
+                onChange={(s) => {
+                  changeLookups(s);
+                  test(undefined);
+                  warn('');
+                  report('');
+                }}
+              />
+            )}
             <pre>
               {reviewed
                 ? JSON.stringify(reviewed.sources, null, 2)
                 : 'Check lookup arguments for valid JSON.'}
             </pre>
           </details>
-          {spec.sources.some((s) => s.type === 'mcp') && (
-            <LookupFields
-              projectId={projectId}
-              spec={spec}
-              settings={lookups}
-              disabled={busy}
-              onChange={(s) => {
-                changeLookups(s);
-                load(undefined);
-                warn('');
-              }}
-            />
-          )}
-          {spec.sources
-            .filter((s) => s.type === 'file')
-            .map((s) => (
-              <Upload
-                key={s.name}
-                name={s.name + (old ? ' · Optional replacement' : '')}
-                save={(rows) => {
-                  upload((prev) => ({ ...prev, [s.name]: rows }));
-                  load(undefined);
-                }}
-              />
-            ))}
+          <fieldset className="app-files" disabled={disabled}>
+            {spec.sources
+              .filter((s) => s.type === 'file')
+              .map((s) => (
+                <Upload
+                  key={s.name}
+                  name={s.name + (old ? ' · Optional replacement' : '')}
+                  save={(rows) => {
+                    upload((prev) => ({ ...prev, [s.name]: rows }));
+                    test(undefined);
+                    warn('');
+                    report('');
+                  }}
+                />
+              ))}
+          </fieldset>
           <button
-            disabled={busy || old === undefined}
+            disabled={disabled}
             className={data ? '' : 'primary'}
-            onClick={() => run(false)}
+            onClick={() => run(spec, false)}
           >
-            {busy ? 'Checking…' : 'Test sources and preview'}
+            {current && mcp && !tested ? 'Test and repair sources' : 'Test sources and preview'}
           </button>
-          {data && (
+          {tested && (
             <>
-              <Board layout={spec} data={data} scope={scope} set={set} page={page} setPage={tab} />
               {old ? (
-                <p>This revision keeps current sharing permissions. Change them in Manage.</p>
+                <p>This revision keeps current sharing permissions.</p>
               ) : (
                 <Sharing access={access} set={share} />
               )}
-              <button className="primary" disabled={busy} onClick={() => run(true)}>
-                Publish app
+              <button className="primary" disabled={disabled} onClick={() => run(spec, true)}>
+                {old ? 'Publish new version' : 'Publish app'}
               </button>
             </>
           )}
         </>
       )}
-    </div>
+    </aside>
   );
 }

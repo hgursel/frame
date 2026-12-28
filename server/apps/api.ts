@@ -1,3 +1,4 @@
+import { draftRepair } from './builder.js';
 import { deleteRecordsAndFiles } from '../deletion.js';
 import { randomUUID } from 'node:crypto';
 import { createElement } from 'react';
@@ -68,6 +69,7 @@ export function appsApi(
   python: string,
   email: Email,
   generator?: Generator,
+  builderModel?: Generator,
 ) {
   const { store } = runner,
     { db } = store;
@@ -76,6 +78,7 @@ export function appsApi(
  CREATE TABLE IF NOT EXISTS frame_apps(id TEXT PRIMARY KEY,owner TEXT,project TEXT,spec TEXT,version INTEGER,updated TEXT,access TEXT,data TEXT,thumbnail TEXT);
  CREATE TABLE IF NOT EXISTS app_versions(app TEXT,version INTEGER,spec TEXT,updated TEXT,PRIMARY KEY(app,version));
  CREATE TABLE IF NOT EXISTS app_designs(chat TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,app TEXT,version INTEGER);
+ CREATE TABLE IF NOT EXISTS app_drafts(chat TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,app TEXT,version INTEGER,spec TEXT);
  CREATE TABLE IF NOT EXISTS app_threads(id TEXT PRIMARY KEY,app TEXT,user TEXT,title TEXT,updated TEXT);
  `);
   if (
@@ -184,16 +187,35 @@ export function appsApi(
     const chat = identify(req);
     if (!store.ownsConversation(req.user.id, chat)) throw missing();
     const d = db.prepare('SELECT app,version FROM app_designs WHERE chat=?').get(chat);
-    if (!d) return { design: null };
-    return { design: { ...design(req, String(d.app)), version: d.version } };
+    const current = d ? design(req, String(d.app)) : null;
+    const saved = db.prepare('SELECT spec,app,version FROM app_drafts WHERE chat=?').get(chat);
+    const draft =
+      saved && saved.app === (current?.id ?? null) && saved.version === (current?.version ?? 0)
+        ? JSON.parse(String(saved.spec))
+        : undefined;
+    return { design: current, draft };
   });
   app.post('/api/admin/apps/:id/edit', (req) => {
     const id = identify(req),
       { row } = get(req, id, true);
     checkOwner(row.project, req.user.id);
-    const chat = store.createConversation(row.project);
-    db.prepare('INSERT INTO app_designs VALUES(?,?,?)').run(chat.id, id, row.version);
-    return chat;
+    const prior = db
+      .prepare(
+        `SELECT d.chat FROM app_designs d JOIN conversations c ON c.id=d.chat
+        WHERE d.app=? AND c.projectId=? AND c.scheduled=0 AND c.incognito=0
+        ORDER BY EXISTS(SELECT 1 FROM app_drafts f WHERE f.chat=d.chat) DESC,
+        d.version DESC, EXISTS(SELECT 1 FROM runs r WHERE r.conversationId=d.chat) DESC, d.rowid DESC LIMIT 1`,
+      )
+      .get(id, row.project);
+    const chat = prior
+      ? store.conversation(String(prior.chat))!
+      : store.createConversation(row.project);
+    db.prepare('INSERT OR REPLACE INTO app_designs VALUES(?,?,?)').run(chat.id, id, row.version);
+    store.setMeta('apps-chat:' + chat.id, 'builder');
+    return store.updateConversation(chat.id, {
+      archived: false,
+      ...(!prior ? { title: 'Edit ' + JSON.parse(row.spec).name } : {}),
+    });
   });
   app.get('/api/admin/app-connections', () =>
     db.prepare('SELECT id,name,url,auth FROM app_connections ORDER BY name').all(),
@@ -225,7 +247,12 @@ export function appsApi(
       await appCommand(python, { op: 'read', kind, data: data.toString('base64') }),
     );
   });
-  async function publish(req: FastifyRequest, input: z.infer<typeof change>, preview = false) {
+  async function publish(
+    req: FastifyRequest,
+    input: z.infer<typeof change>,
+    preview = false,
+    build = false,
+  ) {
     const { projectId, spec, access, files, chat } = input;
     const id = input.id ?? randomUUID(),
       user = req.user.id;
@@ -240,6 +267,11 @@ export function appsApi(
         )
           throw missing();
         if (input.id) {
+          if (
+            chat &&
+            db.prepare('SELECT app FROM app_designs WHERE chat=?').get(chat)?.app !== input.id
+          )
+            throw missing();
           const { row } = get(req, id, true);
           if (row.version !== input.version || row.project !== projectId)
             throw fail('A newer version exists. Reopen Edit App.', 409);
@@ -254,11 +286,33 @@ export function appsApi(
           .filter((s) => s.type === 'file')
           .map((s) => [s.name, cache[s.name]]),
       );
-      const data = await resolveData(store, runner, runner.mssql!, projectId, spec, files, old);
+      if (build && (!chat || !builderModel || store.conversation(chat)?.scheduled)) throw missing();
+      const original = JSON.stringify(spec);
+      const repair = build ? draftRepair(runner, builderModel!, projectId, spec, check) : undefined;
+      const data = await resolveData(
+        store,
+        runner,
+        runner.mssql!,
+        projectId,
+        spec,
+        files,
+        old,
+        repair,
+      );
       // Exercise the same component tree as the browser for every page before committing.
       checkPages(spec, data);
-      if (preview) return { data };
       check();
+      if (preview) {
+        if (!build) return { data };
+        const body = JSON.stringify(spec);
+        db.prepare('INSERT OR REPLACE INTO app_drafts VALUES(?,?,?,?)').run(
+          chat!,
+          input.id ?? null,
+          input.version,
+          body,
+        );
+        return { data, spec, repaired: body !== original };
+      }
       const next = input.version + 1,
         updated = new Date().toISOString(),
         body = JSON.stringify(spec);
@@ -278,6 +332,7 @@ export function appsApi(
           JSON.stringify(thumbnail(spec, data)),
         );
         db.prepare('INSERT INTO app_versions VALUES(?,?,?,?)').run(id, next, body, updated);
+        db.prepare('DELETE FROM app_drafts WHERE app=? OR chat=?').run(id, chat ?? null);
         if (chat)
           db.prepare('INSERT OR REPLACE INTO app_designs VALUES(?,?,?)').run(chat, id, next);
         db.exec('COMMIT');
@@ -288,6 +343,9 @@ export function appsApi(
       return { id, version: next };
     });
   }
+  app.post('/api/admin/apps/build', limits, (req) =>
+    publish(req, change.parse(req.body), true, true),
+  );
   app.post('/api/admin/apps/preview', limits, (req) => publish(req, change.parse(req.body), true));
   app.post('/api/admin/apps/publish', limits, (req) => publish(req, change.parse(req.body)));
   app.post('/api/admin/apps/:id/rollback', (req) => {
@@ -472,6 +530,7 @@ export function appsApi(
       () => {
         db.prepare('DELETE FROM app_threads WHERE app=?').run(id);
         db.prepare('DELETE FROM app_versions WHERE app=?').run(id);
+        db.prepare('DELETE FROM app_drafts WHERE app=?').run(id);
         db.prepare('DELETE FROM app_designs WHERE app=?').run(id);
         db.prepare('DELETE FROM frame_apps WHERE id=?').run(id);
       },

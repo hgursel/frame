@@ -1,4 +1,5 @@
-import { LookupError, readMcp } from './mcp.js';
+import type { draftRepair } from './builder.js';
+import { LookupError, readMcp, type Inspection } from './mcp.js';
 import { z } from 'zod';
 import { rowsSchema, type Definition, type Tables, type Row } from '../../shared/apps.js';
 import { classify, commandSchema } from '../plugins/mssql/policy.js';
@@ -52,9 +53,10 @@ export async function resolveData(
   spec: Definition,
   files: Tables,
   previous: Tables = {},
+  repair?: ReturnType<typeof draftRepair>,
 ) {
   const data: Tables = Object.create(null);
-  const signal = AbortSignal.timeout(45000);
+  const signal = AbortSignal.timeout(repair ? 140000 : 45000);
   let size = 0;
   for (const s of spec.sources) {
     if (data[s.name]) throw fail('Each data source must have a unique name.');
@@ -84,9 +86,42 @@ export async function resolveData(
         case 'rest':
           output = extract(await rest(store, s.connection, signal), s.path);
           break;
-        case 'mcp':
-          output = await readMcp(runner.mcp!, project, s, signal);
+        case 'mcp': {
+          for (;;) {
+            const shape: Inspection = {};
+            try {
+              const rows = await readMcp(
+                runner.mcp!,
+                project,
+                s,
+                signal,
+                data,
+                spec.sources,
+                repair ? shape : undefined,
+              );
+              if (repair && rows.length) {
+                const keys = new Set(rows.flatMap(Object.keys));
+                for (const page of spec.pages)
+                  for (const w of page.widgets) {
+                    if (w.source !== s.name) continue;
+                    for (const field of [w.group, w.drill, w.value, ...(w.columns ?? [])]) {
+                      if (field && !keys.has(field))
+                        throw new LookupError('Unknown column “' + field + '” in ' + w.title);
+                    }
+                  }
+              }
+              output = rows;
+              break;
+            } catch (e) {
+              if (!repair || !(e instanceof LookupError) || signal.aborted) throw e;
+              const next = await repair(s, e.message, shape);
+              if (!next) throw e;
+              // The parsed draft belongs to this request and is returned for publisher review.
+              Object.assign(s, next);
+            }
+          }
           break;
+        }
         case 'join': {
           const lookup = new Map<unknown, Row>();
           for (const row of data[s.right]) {

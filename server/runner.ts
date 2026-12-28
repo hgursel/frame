@@ -150,6 +150,7 @@ export class Runner extends EventEmitter {
     return {
       messagesVersion: this.revision + 1,
       revision: ++this.revision,
+      appBuilder: this.store.meta('apps-chat:' + id) === 'builder',
       emails: this.email?.list(id),
       scheduled: this.scheduled?.forConversation(id),
       memory: JSON.parse(this.store.meta(`memory:${id}`) || '[]'),
@@ -204,6 +205,7 @@ export class Runner extends EventEmitter {
     reference?: WorkerInput['reference'],
     images?: WorkerInput['images'],
     excel?: ExcelTurn,
+    startBuilder = false,
   ) {
     const existing = this.store.db
       .prepare('SELECT conversationId, status FROM runs WHERE id=?')
@@ -361,12 +363,27 @@ export class Runner extends EventEmitter {
         .map((p) => ({ id: p.id, title: p.title, url: p.citationUrl || p.library?.url })) || [];
     if (!conversation.incognito)
       this.store.setMeta(`memory:${id}`, JSON.stringify(active.snapshot.memory));
+    // Builder turns see the same project lookups as schedules, regardless of chat defaults.
+    const building =
+      !!admin &&
+      !conversation.incognito &&
+      !excel &&
+      !scheduledTask &&
+      (startBuilder ||
+        this.store.meta('apps-chat:' + id) === 'builder' ||
+        /\b(?:create|build|design|make|update|edit|revise|turn)\b[^.!?\n]{0,90}\b(?:frame app|app|dashboard)\b/i.test(
+          prompt,
+        ));
+    if (building) {
+      this.store.setMeta('apps-chat:' + id, 'builder');
+      active.snapshot.appBuilder = true;
+    }
     const mcp =
       this.mcp && !conversation.incognito && !excel && settings.supportsTools !== false
         ? new McpRun(
             this.mcp,
             project.id,
-            !!scheduledTask,
+            !!scheduledTask || building,
             active.pluginAbort.signal,
             conversation.mcpServers,
           )
@@ -748,14 +765,12 @@ export class Runner extends EventEmitter {
         artifactDir: this.store.artifacts(conversation),
         settings,
         thinkingLevel: scheduledTask ? undefined : conversation.thinkingLevel,
-        project:
-          admin && !conversation.incognito && !excel && !scheduledTask
-            ? {
-                ...project,
-                instructions:
-                  project.instructions + appPrompt(this.store, mcp?.tools ?? [], id, prompt),
-              }
-            : project,
+        project: building
+          ? {
+              ...project,
+              instructions: project.instructions + appPrompt(this.store, mcp?.tools ?? [], id),
+            }
+          : project,
         prompt,
         documents,
         images,

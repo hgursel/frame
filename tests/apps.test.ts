@@ -43,6 +43,7 @@ test('Apps restrict publishing, recheck department and refresh rights and preser
     const chat = f.store.createConversation(projectId).id;
     const payload = { projectId, spec, files, access, version: 0, chat };
     const publish = '/admin/apps/publish';
+    assert.equal((await viewer('/admin/apps/build', 'POST', payload)).statusCode, 403);
     assert.equal((await viewer(publish, 'POST', payload)).statusCode, 403);
     const created = await f.auth(publish, 'POST', payload);
     assert.equal(created.statusCode, 200, created.body);
@@ -59,6 +60,8 @@ test('Apps restrict publishing, recheck department and refresh rights and preser
     const visible = (await viewer(url)).json();
     assert.equal(visible.layout.sources, undefined);
     assert.equal(visible.edit, false);
+    assert.equal((await viewer('/admin' + url + '/edit', 'POST', {})).statusCode, 403);
+    assert.equal((await viewer('/admin/app-design/' + chat)).statusCode, 403);
     assert.deepEqual(visible.thumbnail[0].values, [1, 1]);
     assert.deepEqual(visible.data, files);
     assert.equal((await viewer(url + '/refresh', 'POST', {})).statusCode, 403);

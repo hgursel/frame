@@ -2,7 +2,7 @@
 
 ## Frame Apps (implemented)
 
-[App creation, data sources and access](APPS.md) use project chat, validated Frame components and versioned publication. Manual refresh replaces the shared cache only after all sources succeed. Publishers can test and replace MCP lookups in a new version. Confirmed app deletion removes its versions, shared data and private app chats. Check local model output, live connections and internal mail delivery separately in each deployment.
+[App creation, data sources and access](APPS.md) use project chat, validated Frame components and versioned publication. Manual refresh replaces the shared cache only after all sources succeed. The app builder uses project-approved MCP lookups and supports bounded draft repair, pagination, same-server ID batches and field selection. Publishers reopen their development chat alongside the latest dashboard and can test and publish a new version. Confirmed app deletion removes its versions, shared data and private app chats. Check local model output, live connections and internal mail delivery separately in each deployment.
 
 ## Thinking levels (implemented)
 
