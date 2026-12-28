@@ -248,6 +248,11 @@ export async function createApp(options: {
         ? "default-src 'self'; script-src 'self' https://officeapis.public.onecdn.static.microsoft https://appsforoffice.microsoft.com; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
         : "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
     );
+    if (/^\/assets\/app-runtime-[\w-]+\.js$/.test(request.url.split('?')[0]!))
+      reply.header(
+        'Content-Security-Policy',
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'none'",
+      );
     if (request.headers.host !== new URL(origin).host)
       return reply.code(403).send({ error: 'Unexpected host' });
     const route = request.url.split('?')[0]!;
@@ -311,6 +316,17 @@ export async function createApp(options: {
   emailApi(app, email);
   scheduledApi(app, scheduled);
   appsApi(app, runner, python.executable, email, options.generator, backgroundGenerator);
+  // Empty, scriptless display document. Only the parent creates vetted DOM nodes here.
+  app.get('/api/apps-display', (_req, reply) =>
+    reply
+      .header('X-Frame-Options', 'SAMEORIGIN')
+      .header(
+        'Content-Security-Policy',
+        "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+      )
+      .type('text/html')
+      .send('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'),
+  );
   app.get('/api/auth/status', async () => ({
     setupRequired: !store.db.prepare('SELECT id FROM users LIMIT 1').get(),
   }));

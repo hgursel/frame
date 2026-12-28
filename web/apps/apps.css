@@ -471,3 +471,41 @@
 .app-preview .app-lookup {
   margin-top: 12px;
 }
+.app-custom {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--canvas);
+}
+.app-custom iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: none;
+}
+.app-custom > p,
+.app-custom > small {
+  padding: 10px 20px;
+  color: var(--subtle);
+}
+.app-preview .app-custom {
+  flex: none;
+  height: clamp(340px, 56vh, 760px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.app-thumb .mini.custom {
+  grid-column: span 6;
+  padding: 13px;
+  font-size: 11px;
+  gap: 7px;
+}
+.app-thumb .mini.custom p {
+  white-space: pre-line;
+  font-size: 9px;
+  margin: 0;
+  color: var(--subtle);
+}

@@ -9,6 +9,19 @@ const { createApp } = await import(new URL('../dist/server/app.js', import.meta.
 let proposedAlias = 'choose';
 let toolsOffered: string[] = [];
 let repairs = 0;
+let custom = false;
+const planner = [
+  '```frame-app',
+  '{"name":"Team planner","description":"A weekly scenario calculator","sources":[]}',
+  '---',
+  'if(event.action==="reset") state.people="4";',
+  'const people=Number(state.people??4);',
+  'return `<style>p{color:#1a5644}</style><article><h1>Capacity</h1>',
+  '<p>This team has ${people*40} hours each week.</p>',
+  '<label>People<input name="people" type="number" value="${people}"></label>',
+  '<button data-action="reset">Reset</button><svg viewBox="0 0 100 10"><rect width="${people}" height="10"/></svg></article>`;',
+  '```',
+].join('\n');
 const model = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
@@ -61,28 +74,29 @@ const model = createServer(async (req, res) => {
     return;
   }
   toolsOffered = request.tools?.map((t: any) => t.function.name) ?? [];
-  const content =
-    '\x60\x60\x60frame-app\n' +
-    JSON.stringify({
-      name: 'Office mix',
-      description: 'Headcount by city',
-      sources: [
-        { type: 'file', name: 'Members' },
-        { type: 'mcp', name: 'Computers', alias: proposedAlias },
-      ],
-      filters: [{ field: 'City' }],
-      pages: [
-        {
-          title: 'Summary',
-          widgets: [
-            { kind: 'metric', title: 'Employees', source: 'Members' },
-            { kind: 'bar', title: 'Locations', source: 'Members', group: 'City' },
-            { kind: 'table', title: 'Directory', source: 'Members' },
-          ],
-        },
-      ],
-    }) +
-    '\n\x60\x60\x60';
+  const content = custom
+    ? planner
+    : '\x60\x60\x60frame-app\n' +
+      JSON.stringify({
+        name: 'Office mix',
+        description: 'Headcount by city',
+        sources: [
+          { type: 'file', name: 'Members' },
+          { type: 'mcp', name: 'Computers', alias: proposedAlias },
+        ],
+        filters: [{ field: 'City' }],
+        pages: [
+          {
+            title: 'Summary',
+            widgets: [
+              { kind: 'metric', title: 'Employees', source: 'Members' },
+              { kind: 'bar', title: 'Locations', source: 'Members', group: 'City' },
+              { kind: 'table', title: 'Directory', source: 'Members' },
+            ],
+          },
+        ],
+      }) +
+      '\n\x60\x60\x60';
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const events = [
     { delta: { role: 'assistant', content }, finish_reason: null },
@@ -222,6 +236,35 @@ try {
   page.once('dialog', (d) => d.accept());
   await button('Delete app').click();
   await expect(page.getByText('Create your first app')).toBeVisible();
+  custom = true;
+  await button('Create app').click();
+  await page.getByRole('dialog').getByText('Arena', { exact: true }).click();
+  await input.fill(
+    'Create an interactive staffing calculator that explains weekly capacity in a paragraph.',
+  );
+  await button('Send message').click();
+  const surface = page.frameLocator('iframe[title="Team planner workspace"]');
+  const description = surface.locator('p');
+  await expect(description).toContainText('160 hours', { timeout: 35000 });
+  await expect(description).toHaveCSS('color', 'rgb(26, 86, 68)');
+  await surface.getByLabel('People').fill('7');
+  await expect(description).toContainText('280 hours');
+  await expect(surface.locator('rect')).toHaveAttribute('width', '7');
+  await button('Publish app').click();
+  await expect(button('Manage')).toBeVisible();
+  await expect(description).toContainText('160 hours');
+  await surface.getByLabel('People').fill('8');
+  await expect(description).toContainText('320 hours');
+  await surface.getByRole('button', { name: 'Reset' }).click();
+  await expect(description).toContainText('160 hours');
+  await surface.getByLabel('People').fill('3');
+  await expect(description).toContainText('120 hours');
+  await page.reload();
+  await expect(description).toContainText('160 hours');
+  await button('Manage').click();
+  await button('Edit app in chat').click();
+  await expect(page.locator('.app-preview')).toContainText('Published data');
+  await expect(description).toContainText('160 hours');
   assert.deepEqual(errors, []);
 } catch (e) {
   console.error((await page.locator('body').innerText()).slice(-1300), errors);

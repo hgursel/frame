@@ -1,3 +1,4 @@
+import { renderText } from './custom.js';
 import { z } from 'zod';
 import { display, series, grouped, filtered, scopeSchema, type View } from '../../shared/apps.js';
 import { appCommand } from '../python.js';
@@ -22,17 +23,25 @@ export async function output(
   if (format === 'csv' && (!source || !Object.hasOwn(data, source))) throw fail('Select a table.');
   const pages =
     format === 'pdf'
-      ? view.layout.pages.map((p) => ({
-          ...p,
-          widgets: p.widgets.map((w) => {
-            if (w.kind === 'table') return w;
-            const points = series(data[w.source], grouped(w, scope)).map((p) => ({
-              ...p,
-              display: display(p.value, w),
-            }));
-            return { ...w, points, metric: points[0]?.display ?? '0' };
-          }),
-        }))
+      ? view.layout.program
+        ? [
+            {
+              title: 'Current view',
+              widgets: [],
+              narrative: await renderText(view.layout, view.data, scope),
+            },
+          ]
+        : view.layout.pages.map((p) => ({
+            ...p,
+            widgets: p.widgets.map((w) => {
+              if (w.kind === 'table') return w;
+              const points = series(data[w.source], grouped(w, scope)).map((p) => ({
+                ...p,
+                display: display(p.value, w),
+              }));
+              return { ...w, points, metric: points[0]?.display ?? '0' };
+            }),
+          }))
       : undefined;
   const result = await appCommand(python, {
     op: format,

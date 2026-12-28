@@ -1,4 +1,5 @@
-import { draftRepair } from './builder.js';
+import { renderText } from './custom.js';
+import { draftRepair, repairProgram } from './builder.js';
 import { deleteRecordsAndFiles } from '../deletion.js';
 import { randomUUID } from 'node:crypto';
 import { createElement } from 'react';
@@ -48,7 +49,8 @@ const change = z.object({
   access: audience,
   files: z.record(z.string(), rowsSchema).default({}),
 });
-function checkPages(layout: Definition, data: Tables) {
+async function checkPages(layout: Definition, data: Tables) {
+  if (layout.program) return renderText(layout, data);
   for (let page = 0; page < layout.pages.length; page++) {
     renderToStaticMarkup(
       createElement(Board, {
@@ -299,8 +301,33 @@ export function appsApi(
         old,
         repair,
       );
-      // Exercise the same component tree as the browser for every page before committing.
-      checkPages(spec, data);
+      // Only a publisher's draft test may repair code. Never rewrite a published app on refresh.
+      let previewText: string | undefined;
+      let codeRepaired = false;
+      try {
+        previewText = await checkPages(spec, data);
+      } catch (error) {
+        if (
+          !build ||
+          !spec.program ||
+          !(error instanceof Error) ||
+          !('statusCode' in error) ||
+          error.statusCode !== 422
+        )
+          throw error;
+        check();
+        const program = await repairProgram(
+          builderModel!,
+          projectId,
+          spec.program,
+          data,
+          error.message,
+        );
+        if (!program) throw error;
+        spec.program = program;
+        previewText = await checkPages(spec, data);
+        codeRepaired = true;
+      }
       check();
       if (preview) {
         if (!build) return { data };
@@ -311,7 +338,7 @@ export function appsApi(
           input.version,
           body,
         );
-        return { data, spec, repaired: body !== original };
+        return { data, spec, repaired: body !== original, codeRepaired };
       }
       const next = input.version + 1,
         updated = new Date().toISOString(),
@@ -329,7 +356,7 @@ export function appsApi(
           updated,
           input.id ? current(id)!.access : JSON.stringify(access),
           JSON.stringify(data),
-          JSON.stringify(thumbnail(spec, data)),
+          JSON.stringify(thumbnail(spec, data, previewText)),
         );
         db.prepare('INSERT INTO app_versions VALUES(?,?,?,?)').run(id, next, body, updated);
         db.prepare('DELETE FROM app_drafts WHERE app=? OR chat=?').run(id, chat ?? null);
@@ -408,12 +435,12 @@ export function appsApi(
         view(req).data,
       );
       const spec: Definition = JSON.parse(row.spec);
-      checkPages(spec, data);
+      const previewText = await checkPages(spec, data);
       if (!get(req, id).info.refresh) throw missing();
       checkOwner(row.project, row.owner);
       db.prepare('UPDATE frame_apps SET data=?,thumbnail=?,updated=? WHERE id=?').run(
         JSON.stringify(data),
-        JSON.stringify(thumbnail(spec, data)),
+        JSON.stringify(thumbnail(spec, data, previewText)),
         new Date().toISOString(),
         id,
       );

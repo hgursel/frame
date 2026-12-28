@@ -8,6 +8,7 @@ import { filtered } from '../../shared/apps.js';
 import { LocalGenerator, type Generator } from '../plugins/mssql/generate.js';
 import { appCommand } from '../python.js';
 import type { Runner } from '../runner.js';
+import { renderText } from './custom.js';
 import { fail } from './data.js';
 
 export function session(root: string, id: string) {
@@ -49,7 +50,10 @@ export async function investigate(
   const context = JSON.stringify({
     app: view.name,
     page: view.layout.pages[page]?.title,
-    scope,
+    scope: { filters: scope.filters, search: scope.search },
+    visibleText: view.layout.program
+      ? (await renderText(view.layout, view.data, scope)).slice(0, 1500)
+      : undefined,
     updated: view.updated,
     tables: Object.entries(view.data).map(([source, rows]) => ({
       source,
